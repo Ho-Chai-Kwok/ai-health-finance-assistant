@@ -1,41 +1,80 @@
-# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+# ── Expo / Node ──────────────────────────────────────
 
-# dependencies
 node_modules/
-
-# Expo
 .expo/
 dist/
 web-build/
 expo-env.d.ts
 
-# Native
-.kotlin/
-*.orig.*
-*.jks
-*.p8
-*.p12
-*.key
-*.mobileprovision
-
-# Metro
-.metro-health-check*
-
-# debug
 npm-debug.*
 yarn-debug.*
 yarn-error.*
 
-# macOS
-.DS_Store
-*.pem
-
-# local env files
-.env*.local
-
-# typescript
 *.tsbuildinfo
 
-# generated native folders
 /ios
 /android
+
+.metro-health-check*
+.kotlin/
+
+# ── Secrets & Keys ───────────────────────────────────
+
+.env
+.env.local
+.env*.local
+!.env.example
+
+*.pem
+*.p8
+*.p12
+*.key
+*.jks
+*.mobileprovision
+
+# ── Python ───────────────────────────────────────────
+
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+
+venv/
+env/
+.venv/
+
+# ── ML Models (large binary files) ───────────────────
+
+food_bert_model/
+food101_model/
+
+*.pt
+*.pth
+*.keras
+*.h5
+*.bin
+*.safetensors
+
+# ── Data files ───────────────────────────────────────
+
+food_vectorstore/
+*.csv
+
+# ── AWS ──────────────────────────────────────────────
+
+.aws/
+credentials
+
+# ── Docker ───────────────────────────────────────────
+
+.dockerignore
+
+# ── OS ───────────────────────────────────────────────
+
+.DS_Store
+Thumbs.db
+
+# ── Logs ─────────────────────────────────────────────
+
+*.log
+logs/

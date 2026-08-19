@@ -1,0 +1,22 @@
+version: '3.9'
+services:
+  food_api:
+    image: bdcall/food-app:v6
+    ports:
+      - "5001:5001"
+    environment:
+      - SNOWFLAKE_ACCOUNT=to50675.eu-west-2.aws
+      - SNOWFLAKE_USER=BDCALL
+      - SNOWFLAKE_PASSWORD=mukvicfUdsuggyjko5
+    restart: unless-stopped
+
+  trading_api:
+    image: bdcall/trading-api:v1
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENAI_API_KEY=your-key
+      - SNOWFLAKE_ACCOUNT=to50675.eu-west-2.aws
+      - SNOWFLAKE_USER=BDCALL
+      - SNOWFLAKE_PASSWORD=mukvicfUdsuggyjko5
+    restart: unless-stopped

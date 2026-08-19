@@ -1,0 +1,192 @@
+import { useState, useEffect } from 'react'
+import {
+  View, Text, StyleSheet, ScrollView, TextInput,
+  TouchableOpacity, ActivityIndicator, RefreshControl
+} from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { foodApi } from '../services/foodApi'
+import { COLORS } from '../constants/colors'
+
+export default function MealLogScreen() {
+  const [history, setHistory]         = useState([])
+  const [search, setSearch]           = useState('')
+  const [searchResult, setSearchResult] = useState(null)
+  const [quantity, setQuantity]       = useState('1')
+  const [loading, setLoading]         = useState(false)
+  const [refreshing, setRefreshing]   = useState(false)
+
+  useEffect(() => { loadHistory() }, [])
+
+  const loadHistory = async () => {
+    try { setHistory(await foodApi.getMealHistory()) } catch {}
+  }
+
+  const onRefresh = async () => {
+    setRefreshing(true)
+    await loadHistory()
+    setRefreshing(false)
+  }
+
+ const searchFood = async () => {
+  if (!search.trim()) return
+  setLoading(true)
+  try {
+    // Use first word for better matching
+    const searchTerm = search.trim().split(' ')[0]
+    const data = await foodApi.lookupFood(searchTerm)
+    setSearchResult(Array.isArray(data) ? data[0] : data)
+  } catch { alert('Food not found') }
+  finally { setLoading(false) }
+}
+
+  const logFood = async () => {
+    if (!searchResult) return
+    try {
+      await foodApi.logMeal('manual entry', [{
+        name: searchResult.name, quantity: parseFloat(quantity) || 1
+      }])
+      alert(`✅ ${searchResult.name} logged!`)
+      setSearch(''); setSearchResult(null); setQuantity('1')
+      loadHistory()
+    } catch { alert('Could not log meal') }
+  }
+
+  const today = new Date().toISOString().split('T')[0]
+  const todayMeals = history.filter(m => m.date === today)
+  const totals = todayMeals.reduce(
+    (a, m) => ({ calories: a.calories + (m.calories||0), protein: a.protein + (m.protein||0) }),
+    { calories: 0, protein: 0 }
+  )
+
+  return (
+    <ScrollView
+      style={styles.container}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+    >
+      <View style={styles.header}>
+        <Text style={styles.title}>Meal Log 🍽️</Text>
+      </View>
+
+      {/* Today summary */}
+      <View style={styles.summaryCard}>
+        <Text style={styles.summaryTitle}>Today</Text>
+        <View style={styles.summaryRow}>
+          {[
+            { label: 'Calories', value: Math.round(totals.calories) },
+            { label: 'Protein',  value: `${totals.protein.toFixed(1)}g` },
+            { label: 'Meals',    value: todayMeals.length },
+          ].map((s, i) => (
+            <View key={i} style={styles.summaryItem}>
+              <Text style={styles.summaryValue}>{s.value}</Text>
+              <Text style={styles.summaryLabel}>{s.label}</Text>
+            </View>
+          ))}
+        </View>
+      </View>
+
+      {/* Food search */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Log Food</Text>
+        <View style={styles.searchRow}>
+          <TextInput
+            style={styles.input}
+            placeholder="Search food..."
+            value={search}
+            onChangeText={setSearch}
+            onSubmitEditing={searchFood}
+          />
+          <TouchableOpacity style={styles.searchBtn} onPress={searchFood}>
+            {loading
+              ? <ActivityIndicator color="#fff" size="small" />
+              : <Ionicons name="search" size={18} color="#fff" />
+            }
+          </TouchableOpacity>
+        </View>
+
+        {searchResult && (
+          <View style={styles.resultBox}>
+            <Text style={styles.resultName}>{searchResult.name}</Text>
+            <Text style={styles.resultMacros}>
+              {searchResult.calories} cal | {searchResult.protein}g protein |
+              {searchResult.carbs}g carbs | {searchResult.fat}g fat
+            </Text>
+            <View style={styles.qtyRow}>
+              <Text style={styles.qtyLabel}>Servings:</Text>
+              <TextInput
+                style={styles.qtyInput}
+                value={quantity}
+                onChangeText={setQuantity}
+                keyboardType="decimal-pad"
+              />
+            </View>
+            <TouchableOpacity style={styles.logBtn} onPress={logFood}>
+              <Ionicons name="add-circle" size={18} color="#fff" />
+              <Text style={styles.logBtnText}>Add to Log</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
+      {/* History */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>History</Text>
+        {history.length === 0 ? (
+          <Text style={styles.emptyText}>No meals yet. Start scanning!</Text>
+        ) : history.map((meal, i) => (
+          <View key={i} style={styles.historyRow}>
+            <View>
+              <Text style={styles.mealName}>{meal.meal}</Text>
+              <Text style={styles.mealDate}>{meal.date}</Text>
+            </View>
+            <View style={styles.mealRight}>
+              <Text style={styles.mealCal}>{Math.round(meal.calories)} cal</Text>
+              <Text style={styles.mealPro}>{meal.protein?.toFixed(1)}g protein</Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  )
+}
+
+const styles = StyleSheet.create({
+  container:    { flex: 1, backgroundColor: COLORS.background },
+  header:       { padding: 24, paddingTop: 60, backgroundColor: COLORS.success },
+  title:        { fontSize: 28, fontWeight: 'bold', color: '#fff' },
+  summaryCard:  { backgroundColor: '#fff', margin: 16, borderRadius: 12,
+                  padding: 16, elevation: 2 },
+  summaryTitle: { fontSize: 13, color: COLORS.secondary, marginBottom: 10 },
+  summaryRow:   { flexDirection: 'row', justifyContent: 'space-around' },
+  summaryItem:  { alignItems: 'center' },
+  summaryValue: { fontSize: 26, fontWeight: 'bold', color: COLORS.primary },
+  summaryLabel: { fontSize: 12, color: COLORS.secondary, marginTop: 2 },
+  card:         { backgroundColor: '#fff', margin: 16, marginBottom: 0,
+                  borderRadius: 12, padding: 16, elevation: 2 },
+  cardTitle:    { fontSize: 16, fontWeight: '600', marginBottom: 12 },
+  searchRow:    { flexDirection: 'row', gap: 8 },
+  input:        { flex: 1, borderWidth: 1, borderColor: '#E5E5EA',
+                  borderRadius: 8, padding: 10, fontSize: 15 },
+  searchBtn:    { backgroundColor: COLORS.primary, borderRadius: 8,
+                  width: 44, justifyContent: 'center', alignItems: 'center' },
+  resultBox:    { marginTop: 12, padding: 12,
+                  backgroundColor: '#F2F2F7', borderRadius: 8 },
+  resultName:   { fontSize: 15, fontWeight: '600', textTransform: 'capitalize' },
+  resultMacros: { fontSize: 13, color: COLORS.secondary, marginTop: 4 },
+  qtyRow:       { flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 8 },
+  qtyLabel:     { fontSize: 13, color: COLORS.secondary },
+  qtyInput:     { borderWidth: 1, borderColor: '#E5E5EA', borderRadius: 6,
+                  padding: 6, width: 60, textAlign: 'center' },
+  logBtn:       { flexDirection: 'row', backgroundColor: COLORS.primary,
+                  padding: 10, borderRadius: 8, marginTop: 10,
+                  justifyContent: 'center', alignItems: 'center', gap: 6 },
+  logBtnText:   { color: '#fff', fontWeight: '600' },
+  historyRow:   { flexDirection: 'row', justifyContent: 'space-between',
+                  alignItems: 'center', paddingVertical: 10,
+                  borderBottomWidth: 0.5, borderBottomColor: '#F2F2F7' },
+  mealName:     { fontSize: 14, fontWeight: '500', textTransform: 'capitalize' },
+  mealDate:     { fontSize: 12, color: COLORS.secondary },
+  mealRight:    { alignItems: 'flex-end' },
+  mealCal:      { fontSize: 14, fontWeight: '600', color: COLORS.primary },
+  mealPro:      { fontSize: 12, color: COLORS.secondary },
+  emptyText:    { color: COLORS.secondary, textAlign: 'center', padding: 16 },
+})
