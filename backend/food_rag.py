@@ -1,11 +1,11 @@
 import os
-import snowflake.connector
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
+from food_data import get_conn, source_name
 
 llm         = None
 chain       = None
@@ -17,20 +17,16 @@ def get_chain():
     if chain is not None:
         return chain
 
-    print("Loading food data from Snowflake...")
-    conn = snowflake.connector.connect(
-        account=os.environ['SNOWFLAKE_ACCOUNT'],
-        user=os.environ['SNOWFLAKE_USER'],
-        password=os.environ['SNOWFLAKE_PASSWORD'],
-        warehouse='FOOD_WH',
-        database='FOOD_DB',
-        schema='CLEAN'
-    )
+    print(f"Loading food data from {source_name()}...")
+    conn = get_conn()
     cur = conn.cursor()
+    # The shortest names are the generic foods ("Butter, salted", "Eggs,
+    # raw") spread across every food group, a better base for Q&A than the
+    # first N rows of the table.
     cur.execute("""
         SELECT name, calories, protein, carbs, fat,
                fiber, sugar, nutrition_category
-        FROM FOODS LIMIT 500
+        FROM FOODS ORDER BY LENGTH(name) LIMIT 800
     """)
     rows = cur.fetchall()
     conn.close()
@@ -41,11 +37,11 @@ def get_chain():
         metadata={"food_name": r[0], "category": r[7]}
     ) for r in rows]
 
-    embeddings  = OpenAIEmbeddings()
+    embeddings  = OpenAIEmbeddings(model=os.environ.get("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"))
     vectorstore = Chroma.from_documents(docs, embeddings)
     retriever   = vectorstore.as_retriever(search_kwargs={"k": 5})
 
-    llm = ChatOpenAI(model="gpt-3.5-turbo", temperature=0)
+    llm = ChatOpenAI(model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"), temperature=0)
 
     prompt = ChatPromptTemplate.from_messages([
         ("system", "Answer using only this food data:\n{context}"),
@@ -74,6 +70,6 @@ async def ask_question(question: str) -> dict:
         print(f"RAG error: {e}")
         return {
             "question": question,
-            "answer":   f"Error: {str(e)}",
+            "answer":   "Sorry, the nutrition assistant is unavailable right now. Please try again later.",
             "sources":  []
         }

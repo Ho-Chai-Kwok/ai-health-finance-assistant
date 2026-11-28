@@ -4,7 +4,8 @@
 > to analyse food nutrition and generate stock trading signals.
 > Built in 5 weeks as part of a self-directed AI engineering curriculum.
 
-**🌐 Live Demo:** https://food-ubny1oyrn-kwokhochai1-6781s-projects.vercel.app
+**🌐 Live Demo:** https://food-ai-beta.vercel.app
+(the backend runs on Google Cloud Run and sleeps overnight; the first visit after a quiet spell takes about a minute while it loads the ML models)
 
 ---
 
@@ -89,7 +90,7 @@
 ┌──────────────────────┐  ┌──────────────────────────┐
 │    Food API          │  │      Trading API          │
 │    Flask :5001       │  │      FastAPI :8000        │
-│    Docker on EC2     │  │      Docker on EC2        │
+│    Docker on EC2*    │  │      Docker on EC2*       │
 │                      │  │                           │
 │  GET  /health        │  │  POST /trading/analyse    │
 │  GET  /food/<name>   │  │  GET  /trading/watchlist  │
@@ -111,6 +112,14 @@
 └──────────────────┘        │  store (500 foods)    │
                             └──────────────────────┘
 ```
+
+---
+
+\* Originally two containers on AWS EC2 behind Cloudflare Tunnel. The live
+demo now runs both APIs in **one container on Google Cloud Run**
+(`backend/server.py`: trading + chat at `/`, food API at `/nutrition`), and
+uses a bundled USDA food table when Snowflake isn't configured — see
+[Deployment](#deployment).
 
 ---
 
@@ -199,103 +208,33 @@ git clone https://github.com/yourusername/FOODAPI.git
 cd FOODAPI
 ```
 
-### 2. Set up Snowflake
-
-Run these in your Snowflake worksheet:
-
-```sql
-USE ROLE ACCOUNTADMIN;
-
-CREATE DATABASE IF NOT EXISTS FOOD_DB;
-CREATE SCHEMA IF NOT EXISTS FOOD_DB.RAW;
-CREATE SCHEMA IF NOT EXISTS FOOD_DB.CLEAN;
-
-CREATE WAREHOUSE IF NOT EXISTS FOOD_WH
-  WAREHOUSE_SIZE = 'X-SMALL'
-  AUTO_SUSPEND   = 60
-  AUTO_RESUME    = TRUE;
-
-CREATE OR REPLACE TABLE FOOD_DB.RAW.USDA_FOODS (
-    name         VARCHAR(200),
-    calories     FLOAT,
-    total_fat    FLOAT,
-    protein      FLOAT,
-    carbohydrate FLOAT,
-    fiber        FLOAT,
-    sugars       FLOAT
-);
-```
-
-Upload `food.csv` to S3 and run:
-
-```sql
-COPY INTO FOOD_DB.RAW.USDA_FOODS
-FROM @S3_STAGE/food.csv
-FILE_FORMAT = (TYPE='CSV' SKIP_HEADER=1 FIELD_OPTIONALLY_ENCLOSED_BY='"')
-ON_ERROR = 'CONTINUE';
-```
-
-### 3. Run the Food API
+### 2. Run the backend
 
 ```bash
-cd food_api
+cd backend
+pip install torch==2.1.0 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 
-export SNOWFLAKE_ACCOUNT=your_account.eu-west-2.aws
-export SNOWFLAKE_USER=your_user
-export SNOWFLAKE_PASSWORD=your_password
+export OPENAI_API_KEY=your_key            # optional: trading agent + chat
+# Fine-tuned DistilBERT: put it in backend/food_bert_model/, or use the Hub copy
+export FOOD_BERT_MODEL=your-hf-username/food-nutrition-distilbert
 
-python app.py
-# ✅ Running on http://localhost:5001
+uvicorn server:app --port 7860
+# ✅ Food API at http://localhost:7860/nutrition, trading + chat at http://localhost:7860
 ```
 
-Test:
-```bash
-curl http://localhost:5001/health
-curl http://localhost:5001/food/chicken
-curl -X POST http://localhost:5001/predict/image \
-  -F 'image=@/path/to/food_photo.jpg'
-```
+Without `SNOWFLAKE_*` set, food data comes from `backend/data/foods.csv`
+(USDA SR Legacy, 7,793 foods, rebuilt with `scripts/build_food_csv.py`) and
+meal logs go to a local SQLite file. Set `SNOWFLAKE_ACCOUNT`,
+`SNOWFLAKE_USER` and `SNOWFLAKE_PASSWORD` to use the Snowflake pipeline
+instead. Or run it all with `docker compose up --build` (see `.env.example`).
 
-### 4. Run the Trading API
+### 3. Run the Frontend
 
 ```bash
-cd trading_api
-pip install -r requirements.txt
-
-export OPENAI_API_KEY=sk-your-key
-export SNOWFLAKE_ACCOUNT=your_account.eu-west-2.aws
-export SNOWFLAKE_USER=your_user
-export SNOWFLAKE_PASSWORD=your_password
-
-python main.py
-# ✅ Running on http://localhost:8000
-```
-
-Test:
-```bash
-curl http://localhost:8000/health
-
-curl -X POST http://localhost:8000/trading/analyse \
-  -H 'Content-Type: application/json' \
-  -d '{"ticker": "AAPL"}'
-
-curl -X POST http://localhost:8000/food/ask \
-  -H 'Content-Type: application/json' \
-  -d '{"question": "high protein foods for muscle building"}'
-```
-
-### 5. Run the Frontend
-
-```bash
-cd fronend
+cd frontend
 npm install
-
-# Update API URLs in services/foodApi.js and services/tradingApi.js
-# const EC2_URL = 'http://localhost:5001'
-# const TRADING_URL = 'http://localhost:8000'
-
-npx expo start --web
+EXPO_PUBLIC_API_URL=http://localhost:7860 npx expo start --web
 # ✅ Opens at http://localhost:8081
 ```
 
@@ -303,70 +242,31 @@ npx expo start --web
 
 ## Deployment
 
-### Docker Images
+| Part | Where | How |
+|------|-------|-----|
+| Backend (both APIs) | Google Cloud Run (europe-west1), 1 vCPU / 2 GiB, max 1 instance, scales to zero | `gcloud run deploy --source backend` builds `backend/Dockerfile` with Cloud Build |
+| OpenAI key | Google Secret Manager | Mounted as `OPENAI_API_KEY` |
+| Fine-tuned DistilBERT | [Hugging Face Hub](https://huggingface.co/JacksonKwok/food-nutrition-distilbert) | Baked into the image at build time (`FOOD_BERT_MODEL`) |
+| Frontend | Vercel | `frontend/vercel.json`; `EXPO_PUBLIC_API_URL` points at the Cloud Run URL |
+| Keep-warm | Cloud Scheduler | `GET /nutrition/health` every 10 min, 08:00–22:00 UK time |
 
 ```bash
-# Food API (linux/amd64 for EC2)
-cd food_api
-docker buildx build \
-  --platform linux/amd64 \
-  -t yourusername/food-app:latest \
-  --push .
-
-# Trading API
-cd trading_api
-docker buildx build \
-  --platform linux/amd64 \
-  -t yourusername/trading-api:latest \
-  --push .
+cd backend
+gcloud run deploy foodai-api --source . --region europe-west1 --port 7860 \
+  --memory 2Gi --cpu 1 --min-instances 0 --max-instances 1 --cpu-boost \
+  --allow-unauthenticated \
+  --set-env-vars ALLOWED_ORIGINS=https://food-ai-beta.vercel.app,OPENAI_MODEL=gpt-4o-mini \
+  --set-secrets OPENAI_API_KEY=openai-api-key:latest
 ```
 
-### EC2 Deployment
+Cost guards: max 1 instance, a billing budget alert, and `backend/limits.py`
+(30 AI requests per visitor per hour, 400 per day). The same image also
+runs on Hugging Face Spaces (`backend/README.md` has the Space config).
 
-```bash
-# SSH into EC2
-ssh -i your-key.pem ubuntu@YOUR_EC2_IP
-
-# Run Food API
-sudo docker run -d \
-  -p 5001:5001 \
-  --name food-app \
-  --restart unless-stopped \
-  -m 2g \
-  -e SNOWFLAKE_ACCOUNT=your_account \
-  -e SNOWFLAKE_USER=your_user \
-  -e SNOWFLAKE_PASSWORD=your_password \
-  yourusername/food-app:latest
-
-# Run Trading API
-sudo docker run -d \
-  -p 8000:8000 \
-  --name trading-api \
-  --restart unless-stopped \
-  -e OPENAI_API_KEY=your_key \
-  -e SNOWFLAKE_ACCOUNT=your_account \
-  -e SNOWFLAKE_USER=your_user \
-  -e SNOWFLAKE_PASSWORD=your_password \
-  yourusername/trading-api:latest
-
-# Expose via HTTPS (Cloudflare Tunnel)
-cloudflared tunnel --url http://localhost:5001 &
-cloudflared tunnel --url http://localhost:8000 &
-```
-
-### Vercel Deployment
-
-```bash
-cd fronend
-
-# Update API URLs to Cloudflare tunnel URLs
-# services/foodApi.js  → EC2_URL = 'https://your-tunnel.trycloudflare.com'
-# services/tradingApi.js → TRADING_URL = 'https://your-tunnel.trycloudflare.com'
-
-npx expo export --platform web
-cd dist
-vercel --prod
-```
+The original AWS setup (Docker images on EC2, HTTPS through Cloudflare
+Tunnel, data in Snowflake via S3 → Lambda → COPY INTO) still works with the
+same code: build `backend/Dockerfile` on EC2 and set the `SNOWFLAKE_*`
+variables.
 
 ---
 
@@ -375,45 +275,29 @@ vercel --prod
 ```
 FOODAPI/
 │
-├── food_api/                    # Flask ML API (port 5001)
-│   ├── app.py                   # Routes: /health /food /predict /analyse /history
+├── backend/                     # Both APIs in one service (Google Cloud Run)
+│   ├── server.py                # FastAPI app; mounts the Flask food API at /nutrition
+│   ├── food_app.py              # Routes: /health /food /predict /analyse /history
 │   ├── ml_predictor.py          # Food-101 + DistilBERT inference
-│   ├── food_bert_model/         # Fine-tuned DistilBERT weights
-│   │   ├── config.json
-│   │   ├── model.safetensors
-│   │   ├── tokenizer.json
-│   │   └── tokenizer_config.json
-│   ├── requirements.txt
-│   └── Dockerfile
-│
-├── trading_api/                 # FastAPI Trading Agent (port 8000)
-│   ├── main.py                  # Routes: /trading/analyse /watchlist /food/ask
+│   ├── trading_app.py           # Routes: /trading/analyse /watchlist /food/ask
 │   ├── trading_agent.py         # LangGraph 5-node trading agent
 │   ├── food_rag.py              # ChromaDB RAG pipeline
+│   ├── food_data.py             # Snowflake, or bundled USDA data in SQLite
+│   ├── limits.py                # Per-visitor and daily AI spending limits
+│   ├── data/foods.csv           # USDA SR Legacy, 7,793 foods (per 100 g)
 │   ├── requirements.txt
 │   └── Dockerfile
 │
-├── fronend/                     # React Native Web (Expo)
+├── frontend/                    # React Native Web (Expo), deployed on Vercel
 │   ├── App.js                   # Navigation container + tab bar
-│   ├── app.json                 # Expo config
-│   ├── package.json
-│   ├── screens/
-│   │   ├── HomeScreen.js        # Dashboard: API status + today's nutrition
-│   │   ├── ScanScreen.js        # Food photo upload + ML prediction
-│   │   ├── MealLogScreen.js     # Food search + meal history
-│   │   ├── TradingScreen.js     # Stock signals + watchlist
-│   │   └── ChatScreen.js        # RAG nutrition Q&A chat
-│   ├── components/
-│   │   ├── MacroCard.js         # Reusable nutrition display
-│   │   ├── SignalBadge.js       # BUY/HOLD/SELL badge
-│   │   └── LoadingSpinner.js    # Loading state
-│   ├── services/
-│   │   ├── foodApi.js           # Food API calls
-│   │   └── tradingApi.js        # Trading API calls
-│   └── constants/
-│       └── colors.js            # Theme colours
+│   ├── app.json · vercel.json
+│   ├── screens/                 # Home, Scan, Meals, Trading, Chat
+│   ├── components/              # MacroCard, SignalBadge, LoadingSpinner
+│   ├── services/                # foodApi.js, tradingApi.js (EXPO_PUBLIC_API_URL)
+│   └── constants/colors.js
 │
-├── docker-compose.yml           # Run both APIs together
+├── scripts/build_food_csv.py    # Rebuilds backend/data/foods.csv from USDA
+├── docker-compose.yml           # Run the backend locally in Docker
 └── README.md
 ```
 
@@ -421,7 +305,7 @@ FOODAPI/
 
 ## API Reference
 
-### Food API (port 5001)
+### Food API (`/nutrition`)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -433,7 +317,7 @@ FOODAPI/
 
 **Example — analyse a meal:**
 ```bash
-curl -X POST http://localhost:5001/analyse \
+curl -X POST http://localhost:7860/nutrition/analyse \
   -H 'Content-Type: application/json' \
   -d '{
     "meal_name": "lunch",
@@ -462,7 +346,7 @@ curl -X POST http://localhost:5001/analyse \
 }
 ```
 
-### Trading API (port 8000)
+### Trading API (`/`)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -474,7 +358,7 @@ curl -X POST http://localhost:5001/analyse \
 
 **Example — analyse a stock:**
 ```bash
-curl -X POST http://localhost:8000/trading/analyse \
+curl -X POST http://localhost:7860/trading/analyse \
   -H 'Content-Type: application/json' \
   -d '{"ticker": "NVDA"}'
 ```
@@ -498,11 +382,11 @@ curl -X POST http://localhost:8000/trading/analyse \
 
 | Limitation | Reason | Workaround |
 |-----------|--------|-----------|
-| Food scanner disabled on live demo | ML models require 2GB+ RAM, EC2 free tier = 1GB | Run locally with `python app.py` |
-| Cloudflare tunnel URLs change on restart | Free tier generates random URLs | Update `foodApi.js` + `tradingApi.js` and redeploy |
-| Yahoo Finance rate limits on EC2 | EC2 IPs are known server IPs | Uses 30-day history instead of real-time quote |
-| Trading watchlist takes ~30s to load | Sequential requests with delays to avoid rate limiting | Refresh manually when needed |
-| RAG loads on first chat message | ChromaDB initialises on first request | First message ~10s, subsequent messages instant |
+| First visit after a quiet spell takes ~1 minute | Cloud Run scales to zero; the keep-warm ping only runs 08:00–22:00 UK | Visit once to wake it; it stays fast after that |
+| Meal logs reset when the server restarts | Demo stores them in a local SQLite file | Set `SNOWFLAKE_*` for persistent logs |
+| Yahoo Finance / DuckDuckGo can rate-limit | Shared cloud IPs | The agent falls back to "no news" and still returns a signal |
+| Trading watchlist is cached for an hour | It runs the agent for 5 tickers (10 model calls) | Analyse a single ticker for fresh results |
+| RAG loads on first chat message | ChromaDB is built from 800 foods on first request | First message ~10s, then instant |
 
 ---
 

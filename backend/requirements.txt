@@ -1,0 +1,21 @@
+# torch is installed first in the Dockerfile from the CPU-only index.
+flask==3.0.0
+fastapi==0.110.0
+uvicorn==0.27.0
+transformers==4.40.0
+Pillow==10.0.0
+numpy==1.24.4
+langchain==0.2.16
+langchain-openai==0.1.25
+langchain-community==0.2.16
+langchain-core==0.2.40
+langchain-text-splitters==0.2.4
+langgraph==0.2.28
+yfinance==1.8.0
+duckduckgo-search==5.3.0
+chromadb==0.4.24
+openai==1.40.0
+pydantic==2.6.0
+httpx==0.24.1
+# Only used when SNOWFLAKE_* is set (see food_data.py).
+snowflake-connector-python==4.8.0

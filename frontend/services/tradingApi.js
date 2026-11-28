@@ -1,4 +1,5 @@
-const TRADING_URL = 'http://192.168.0.152:8000'
+// Same backend as foodApi.js; the trading + chat routes sit at its root.
+const TRADING_URL = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:7860').replace(/\/$/, '')
 
 const safeFetch = async (url, options = {}) => {
     try {
@@ -7,7 +8,10 @@ const safeFetch = async (url, options = {}) => {
         const text = await res.text()
 
         try {
-            return JSON.parse(text)
+            const data = JSON.parse(text)
+            // FastAPI errors (rate limit, AI offline) arrive as {detail}.
+            if (!res.ok) return { error: true, message: data.detail || `Request failed (${res.status})` }
+            return data
         } catch {
             return {
                 error: true,
