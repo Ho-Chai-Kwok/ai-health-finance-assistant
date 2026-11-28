@@ -1,7 +1,8 @@
 from flask import Flask, request, jsonify
 from datetime import datetime
 from ml_predictor import FoodMLClassifier
-from food_data import get_conn, source_name, search_foods
+from food_data import get_conn, get_meals_conn, source_name, meals_source_name, search_foods
+import auth
 
 # Served under /nutrition by server.py (CORS is handled there).
 app = Flask(__name__)
@@ -14,7 +15,7 @@ def get_predictor():
 
 @app.route('/health')
 def health():
-    return jsonify({"status" : "ok", "version" : "3.1.0", "ml" : "enabled", "data" : source_name()})
+    return jsonify({"status" : "ok", "version" : "3.1.0", "ml" : "enabled", "data" : source_name(), "meal_logs" : meals_source_name(), "accounts" : auth.ENABLED})
 
 @app.route('/predict/image', methods = ['POST'])
 def predict_image():
@@ -83,17 +84,29 @@ def analyse():
     data      = request.json
     items     = data.get("items", [])
     meal_name = data.get("meal_name", "unnamed")
-    conn      = get_conn()
+    try:
+        user_id = auth.user_id_from_header(request.headers.get("Authorization"))
+    except auth.AuthError as e:
+        return jsonify({"error": str(e), "auth_required": True}), 401
+    if not isinstance(items, list) or not items or len(items) > 20:
+        return jsonify({"error": "Send 1 to 20 items"}), 400
+    meal_name = str(meal_name)[:80]
+    conn      = get_conn()          # food lookups
     cur       = conn.cursor()
+    meals     = get_meals_conn()    # where the log is written
+    mcur      = meals.cursor()
     totals    = {"calories":0.0,"protein":0.0,"carbs":0.0,
                  "fat":0.0,"fiber":0.0,"sugar":0.0}
     breakdown = []
     try:
         for item in items:
-            found = search_foods(cur, item['name'], limit=1)
+            found = search_foods(cur, str(item.get('name', '')), limit=1)
             row = found[0] if found else None
             if row:
-                qty   = item.get('quantity', 1)
+                try:
+                    qty = min(max(float(item.get('quantity', 1)), 0.1), 50)
+                except (TypeError, ValueError):
+                    qty = 1
                 entry = {
                     "name":     row[0], "quantity": qty,
                     "calories": round(row[1]*qty, 1),
@@ -105,18 +118,20 @@ def analyse():
                 }
                 breakdown.append(entry)
                 for k in totals: totals[k] += entry[k]
-                cur.execute("""
+                mcur.execute("""
                     INSERT INTO MEAL_LOGS
-                    (meal_name,food_name,quantity,calories,protein,carbs,fat,fiber,sugar)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                """, (meal_name, entry['name'], qty, entry['calories'],
+                    (user_id,meal_name,food_name,quantity,calories,protein,carbs,fat,fiber,sugar)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                """, (user_id, meal_name, entry['name'], qty, entry['calories'],
                       entry['protein'], entry['carbs'], entry['fat'],
                       entry['fiber'], entry['sugar']))
-        conn.commit()
+        meals.commit()
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        print("MEAL LOG ERROR:", e)
+        return jsonify({"error": "Could not save the meal. Please try again."}), 500
     finally:
         conn.close()
+        meals.close()
 
     return jsonify({
         "meal":      meal_name,
@@ -126,14 +141,21 @@ def analyse():
     })
 @app.route('/history')
 def history():
-    conn = get_conn()
+    try:
+        user_id = auth.user_id_from_header(request.headers.get("Authorization"))
+    except auth.AuthError as e:
+        return jsonify({"error": str(e), "auth_required": True}), 401
+    conn = get_meals_conn()
     cur  = conn.cursor()
-    cur.execute("""
+    # Only this person's meals (with accounts off, the shared log).
+    where, params = ("WHERE user_id = %s", (user_id,)) if user_id else ("WHERE user_id IS NULL", ())
+    cur.execute(f"""
         SELECT meal_name, SUM(calories), SUM(protein), DATE(logged_at)
         FROM MEAL_LOGS
+        {where}
         GROUP BY meal_name, DATE(logged_at)
         ORDER BY DATE(logged_at) DESC LIMIT 10
-    """)
+    """, params)
     rows = [{"meal":r[0],"calories":r[1],"protein":r[2],"date":str(r[3])}
             for r in cur.fetchall()]
     conn.close()

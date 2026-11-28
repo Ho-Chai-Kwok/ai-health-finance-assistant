@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useUser } from '../services/supabase'
 import {
   View, Text, ScrollView, StyleSheet,
   TouchableOpacity, RefreshControl
@@ -13,7 +14,8 @@ export default function HomeScreen({ navigation }) {
   const [todayTotals, setTodayTotals] = useState({ calories: 0, protein: 0 })
   const [refreshing, setRefreshing] = useState(false)
 
-  useEffect(() => { loadData() }, [])
+  const user = useUser()
+  useEffect(() => { loadData() }, [user?.id])
 
   const loadData = async () => {
     try {
@@ -106,7 +108,7 @@ export default function HomeScreen({ navigation }) {
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Recent Meals</Text>
         {history.length === 0 ? (
-          <Text style={styles.emptyText}>No meals logged yet</Text>
+          <Text style={styles.emptyText}>{user ? 'No meals logged yet' : 'Sign in (Account tab) to keep your own meal log'}</Text>
         ) : history.slice(0, 5).map((meal, i) => (
           <View key={i} style={styles.mealRow}>
             <View>
