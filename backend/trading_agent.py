@@ -9,7 +9,20 @@ from langchain_community.tools import DuckDuckGoSearchRun
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 
-llm    = ChatOpenAI(model="gpt-3.5-turbo", temperature=0)
+import os
+
+# Created on first use, so the server still starts (and the food features
+# still work) when no OPENAI_API_KEY is configured.
+_llm = None
+
+
+def get_llm():
+    global _llm
+    if _llm is None:
+        _llm = ChatOpenAI(model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"), temperature=0)
+    return _llm
+
+
 search = DuckDuckGoSearchRun()
 
 class TradingState(TypedDict):
@@ -75,7 +88,7 @@ def fetch_news_node(state):
 
 def sentiment_node(state):
     try:
-        res  = llm.invoke(f"""Return ONLY JSON: {{"score":0.1,"label":"NEUTRAL"}}
+        res  = get_llm().invoke(f"""Return ONLY JSON: {{"score":0.1,"label":"NEUTRAL"}}
 Text: {state['news'][:1000]}""")
         data = json.loads(res.content.replace("```json","").replace("```","").strip())
         return {
@@ -108,7 +121,7 @@ def skip_node(state):
 
 def signal_node(state):
     try:
-        res = llm.invoke(f"""Analyse this stock and return JSON only.
+        res = get_llm().invoke(f"""Analyse this stock and return JSON only.
 
 Ticker: {state['ticker']}
 Price: ${state['price_data']['current_price']}

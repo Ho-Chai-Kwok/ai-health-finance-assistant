@@ -27,12 +27,16 @@ FOOD_CLASSES = [
     'spaghetti_carbonara','spring_rolls','steak','strawberry_shortcake',
     'sushi','tacos','takoyaki','tiramisu','tuna_tartare','waffles'
 ]
-print("Lading image model ...")
+print("Loading image model ...")
 image_classifier = pipeline("image-classification", model="nateraw/food")
 
 
+# The fine-tuned DistilBERT nutrition classifier: a local copy if one is
+# present (food_bert_model/, git-ignored), otherwise the published copy on
+# the Hugging Face Hub (FOOD_BERT_MODEL, e.g. "your-name/food-nutrition-distilbert").
 print("Loading BERT model ...")
-BERT_MODEL_PATH = os.path.join(os.path.dirname(__file__), 'food_bert_model')
+_LOCAL_BERT = os.path.join(os.path.dirname(__file__), 'food_bert_model')
+BERT_MODEL_PATH = _LOCAL_BERT if os.path.isdir(_LOCAL_BERT) else os.environ["FOOD_BERT_MODEL"]
 tokenizer = AutoTokenizer.from_pretrained(BERT_MODEL_PATH)
 bert_model = AutoModelForSequenceClassification.from_pretrained(BERT_MODEL_PATH)
 bert_model.eval()
