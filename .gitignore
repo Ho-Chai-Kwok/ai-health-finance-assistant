@@ -86,3 +86,6 @@ logs/
 
 # Vercel CLI link
 .vercel
+
+# Supabase CLI cache
+supabase/.temp/
