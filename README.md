@@ -5,7 +5,7 @@
 > Built in 5 weeks as part of a self-directed AI engineering curriculum.
 
 **🌐 Live Demo:** https://food-ai-beta.vercel.app
-(the backend runs on a free Hugging Face Space; after 2 days without visitors it sleeps, and the first request takes about a minute to wake it)
+(the backend runs on Google Cloud Run and sleeps overnight; the first visit after a quiet spell takes about a minute while it loads the ML models)
 
 ---
 
@@ -116,7 +116,7 @@
 ---
 
 \* Originally two containers on AWS EC2 behind Cloudflare Tunnel. The live
-demo now runs both APIs in **one container on Hugging Face Spaces**
+demo now runs both APIs in **one container on Google Cloud Run**
 (`backend/server.py`: trading + chat at `/`, food API at `/nutrition`), and
 uses a bundled USDA food table when Snowflake isn't configured — see
 [Deployment](#deployment).
@@ -244,13 +244,24 @@ EXPO_PUBLIC_API_URL=http://localhost:7860 npx expo start --web
 
 | Part | Where | How |
 |------|-------|-----|
-| Backend (both APIs) | Hugging Face Spaces (Docker, free CPU) | `backend/` is the Space; `backend/Dockerfile` builds it |
-| Fine-tuned DistilBERT | Hugging Face Hub model repo | Loaded via `FOOD_BERT_MODEL` |
-| Frontend | Vercel | `frontend/vercel.json`; `EXPO_PUBLIC_API_URL` points at the Space |
+| Backend (both APIs) | Google Cloud Run (europe-west1), 1 vCPU / 2 GiB, max 1 instance, scales to zero | `gcloud run deploy --source backend` builds `backend/Dockerfile` with Cloud Build |
+| OpenAI key | Google Secret Manager | Mounted as `OPENAI_API_KEY` |
+| Fine-tuned DistilBERT | [Hugging Face Hub](https://huggingface.co/JacksonKwok/food-nutrition-distilbert) | Baked into the image at build time (`FOOD_BERT_MODEL`) |
+| Frontend | Vercel | `frontend/vercel.json`; `EXPO_PUBLIC_API_URL` points at the Cloud Run URL |
+| Keep-warm | Cloud Scheduler | `GET /nutrition/health` every 10 min, 08:00–22:00 UK time |
 
-Space settings: secret `OPENAI_API_KEY`, variables `FOOD_BERT_MODEL` and
-`ALLOWED_ORIGINS` (the Vercel URL). A public demo has a spending guard
-(`backend/limits.py`): 30 AI requests per visitor per hour, 400 per day.
+```bash
+cd backend
+gcloud run deploy foodai-api --source . --region europe-west1 --port 7860 \
+  --memory 2Gi --cpu 1 --min-instances 0 --max-instances 1 --cpu-boost \
+  --allow-unauthenticated \
+  --set-env-vars ALLOWED_ORIGINS=https://food-ai-beta.vercel.app,OPENAI_MODEL=gpt-4o-mini \
+  --set-secrets OPENAI_API_KEY=openai-api-key:latest
+```
+
+Cost guards: max 1 instance, a billing budget alert, and `backend/limits.py`
+(30 AI requests per visitor per hour, 400 per day). The same image also
+runs on Hugging Face Spaces (`backend/README.md` has the Space config).
 
 The original AWS setup (Docker images on EC2, HTTPS through Cloudflare
 Tunnel, data in Snowflake via S3 → Lambda → COPY INTO) still works with the
@@ -264,7 +275,7 @@ variables.
 ```
 FOODAPI/
 │
-├── backend/                     # Both APIs in one service (Hugging Face Space)
+├── backend/                     # Both APIs in one service (Google Cloud Run)
 │   ├── server.py                # FastAPI app; mounts the Flask food API at /nutrition
 │   ├── food_app.py              # Routes: /health /food /predict /analyse /history
 │   ├── ml_predictor.py          # Food-101 + DistilBERT inference
@@ -371,8 +382,8 @@ curl -X POST http://localhost:7860/trading/analyse \
 
 | Limitation | Reason | Workaround |
 |-----------|--------|-----------|
-| First visit after a quiet spell takes ~1 minute | Free Hugging Face Spaces sleep after 2 days idle | Visit once to wake it; it stays fast after that |
-| Meal logs reset when the Space restarts | Demo stores them in a local SQLite file | Set `SNOWFLAKE_*` for persistent logs |
+| First visit after a quiet spell takes ~1 minute | Cloud Run scales to zero; the keep-warm ping only runs 08:00–22:00 UK | Visit once to wake it; it stays fast after that |
+| Meal logs reset when the server restarts | Demo stores them in a local SQLite file | Set `SNOWFLAKE_*` for persistent logs |
 | Yahoo Finance / DuckDuckGo can rate-limit | Shared cloud IPs | The agent falls back to "no news" and still returns a signal |
 | Trading watchlist is cached for an hour | It runs the agent for 5 tickers (10 model calls) | Analyse a single ticker for fresh results |
 | RAG loads on first chat message | ChromaDB is built from 800 foods on first request | First message ~10s, then instant |
