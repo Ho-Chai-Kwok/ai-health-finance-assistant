@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useUser } from '../services/supabase'
+import GramsInput, { parseGrams } from '../components/GramsInput'
 import {
   View, Text, StyleSheet, ScrollView, TextInput,
   TouchableOpacity, ActivityIndicator, RefreshControl
@@ -12,7 +13,7 @@ export default function MealLogScreen() {
   const [history, setHistory]         = useState([])
   const [search, setSearch]           = useState('')
   const [searchResult, setSearchResult] = useState(null)
-  const [quantity, setQuantity]       = useState('1')
+  const [grams, setGrams]             = useState('100')
   const [loading, setLoading]         = useState(false)
   const [options, setOptions]         = useState([])
   const [refreshing, setRefreshing]   = useState(false)
@@ -44,13 +45,14 @@ export default function MealLogScreen() {
 
   const logFood = async () => {
     if (!searchResult) return
+    if (!parseGrams(grams)) { alert('Enter how many grams you ate'); return }
     try {
       const res = await foodApi.logMeal('manual entry', [{
-        name: searchResult.name, quantity: parseFloat(quantity) || 1
+        name: searchResult.name, quantity: parseGrams(grams) / 100
       }])
       if (res.error) { alert(res.error); return }
-      alert(`✅ ${searchResult.name} logged!`)
-      setSearch(''); setSearchResult(null); setOptions([]); setQuantity('1')
+      alert(`✅ ${parseGrams(grams)} g of ${searchResult.name.replace(/ \(ai estimate\)$/, '')} logged!`)
+      setSearch(''); setSearchResult(null); setOptions([]); setGrams('100')
       loadHistory()
     } catch { alert('Could not log meal') }
   }
@@ -114,8 +116,13 @@ export default function MealLogScreen() {
               <Text style={styles.aiNote}>✨ AI estimate (not in the USDA database)</Text>
             )}
             <Text style={styles.resultMacros}>
-              Per 100 g: {searchResult.calories} cal | {searchResult.protein}g protein |
-              {searchResult.carbs}g carbs | {searchResult.fat}g fat
+              For {parseGrams(grams) || 0} g: {Math.round(searchResult.calories * parseGrams(grams) / 100)} cal |{' '}
+              {(searchResult.protein * parseGrams(grams) / 100).toFixed(1)}g protein |{' '}
+              {(searchResult.carbs * parseGrams(grams) / 100).toFixed(1)}g carbs |{' '}
+              {(searchResult.fat * parseGrams(grams) / 100).toFixed(1)}g fat
+            </Text>
+            <Text style={styles.per100}>
+              Per 100 g: {searchResult.calories} cal · {searchResult.protein}g protein
             </Text>
             {options.length > 1 && (
               <View style={styles.options}>
@@ -127,15 +134,7 @@ export default function MealLogScreen() {
                 ))}
               </View>
             )}
-            <View style={styles.qtyRow}>
-              <Text style={styles.qtyLabel}>Servings (100 g each):</Text>
-              <TextInput
-                style={styles.qtyInput}
-                value={quantity}
-                onChangeText={setQuantity}
-                keyboardType="decimal-pad"
-              />
-            </View>
+            <GramsInput value={grams} onChange={setGrams} />
             <TouchableOpacity style={styles.logBtn} onPress={logFood}>
               <Ionicons name="add-circle" size={18} color="#fff" />
               <Text style={styles.logBtnText}>Add to Log</Text>
@@ -197,6 +196,7 @@ const styles = StyleSheet.create({
                   padding: 10, borderRadius: 8, marginTop: 10,
                   justifyContent: 'center', alignItems: 'center', gap: 6 },
   logBtnText:   { color: '#fff', fontWeight: '600' },
+  per100:       { fontSize: 11, color: COLORS.secondary, marginTop: 2 },
   aiNote:       { fontSize: 12, color: '#5856D6', marginTop: 2 },
   options:      { marginTop: 10 },
   optionsLabel: { fontSize: 12, color: '#8E8E93', marginBottom: 4 },

@@ -72,7 +72,9 @@ def predict_image():
             "carbs": row[3],
             "fat": row[4],
             "fiber": row[5],
-            "sugar": row[6]
+            "sugar": row[6],
+            "category": row[7],
+            "source": {"ai": "ai_estimate", "dish": "usda_dish"}.get(row[8], "usda"),
         }
     return jsonify({
         "predictions" : predictions,
@@ -135,7 +137,8 @@ def analyse():
             row = found[0] if found else None
             if row:
                 try:
-                    qty = min(max(float(item.get('quantity', 1)), 0.1), 50)
+                    # quantity = portions of 100 g (the USDA unit): 1 g to 5 kg
+                    qty = min(max(float(item.get('quantity', 1)), 0.01), 50)
                 except (TypeError, ValueError):
                     qty = 1
                 entry = {
