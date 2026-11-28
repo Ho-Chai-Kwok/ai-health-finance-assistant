@@ -134,24 +134,34 @@ def search_foods(cur, term, limit=5):
     """Best matches for a food name, as rows of FOOD_COLUMNS.
 
     Ranks foods that *start* with the term ("egg, whole, raw" for "egg")
-    above ones that merely contain it ("eggnog", "fat, chicken"), and
-    shorter (more generic) names first. If a multi-word term ("grilled
-    salmon") matches nothing, retries with each word, longest first.
+    above ones that merely contain it ("eggnog", "fat, chicken"), plain
+    whole foods above processed ones, and shorter names first. Multi-word
+    terms fall back to names containing all the words, then single words.
     Works the same on Snowflake and SQLite.
     """
     term = " ".join(str(term).lower().split())[:60]
     if not term:
         return []
-    words = term.split()
-    # The main noun usually comes last ("grilled salmon", "french fries").
-    candidates = [term] + [w for w in reversed(words) if w != term]
-    for t in candidates:
+    words = [w for w in term.split() if len(w) >= 3]
+    # 1. the whole phrase, 2. a name containing every word ("chicken,
+    # broilers or fryers, breast" for "grilled chicken breast"), 3. single
+    # words, main noun first: it usually comes last ("grilled salmon").
+    attempts = [(term, [])]
+    if len(words) > 1:
+        for drop in range(len(words)):
+            # all words, then all but the leading adjective(s)
+            rest = words[drop:]
+            if len(rest) > 1:
+                attempts.append((rest[-1], rest[:-1]))
+    attempts += [(w, []) for w in reversed(words) if w != term]
+    for t, also in attempts:
         if len(t) < 3:
             continue
+        extra = "".join(" AND name LIKE %s" for _ in also)
         cur.execute(
             f"""
             SELECT {FOOD_COLUMNS} FROM FOODS
-            WHERE name LIKE %s
+            WHERE name LIKE %s{extra}
             ORDER BY CASE WHEN name LIKE %s THEN 0
                           WHEN name LIKE %s THEN 1
                           WHEN name LIKE %s THEN 2
@@ -160,7 +170,7 @@ def search_foods(cur, term, limit=5):
                      LENGTH(name)
             LIMIT {int(limit)}
             """,
-            (f"%{t}%", f"{t},%", f"{t}%", f"% {t}%"),
+            (f"%{t}%", *[f"%{w}%" for w in also], f"{t},%", f"{t}%", f"% {t}%"),
         )
         rows = cur.fetchall()
         if rows:
