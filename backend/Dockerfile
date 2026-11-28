@@ -1,5 +1,5 @@
 # Container image for the whole backend (Google Cloud Run, Hugging Face
-# Spaces, EC2...). Runs anywhere: docker build -t foodai . && docker run -p 7860:7860 foodai
+# Spaces, EC2...). Runs anywhere: docker build -t ai-health-finance . && docker run -p 7860:7860 ai-health-finance
 FROM python:3.10-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \

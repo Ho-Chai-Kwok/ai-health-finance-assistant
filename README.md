@@ -1,4 +1,4 @@
-# FoodAI — AI Nutrition & Trading Assistant
+# AI Health Finance Assistant — AI Nutrition & Trading
 
 > A full-stack AI application combining computer vision, NLP, and LLM agents
 > to analyse food nutrition and generate stock trading signals.
@@ -208,8 +208,8 @@ Fine-tuned 20 epochs (lr=2e-5)
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/yourusername/FOODAPI.git
-cd FOODAPI
+git clone https://github.com/Ho-Chai-Kwok/ai-health-finance-assistant.git
+cd ai-health-finance-assistant
 ```
 
 ### 2. Run the backend
@@ -279,7 +279,7 @@ variables.
 ## Project Structure
 
 ```
-FOODAPI/
+ai-health-finance-assistant/
 │
 ├── backend/                     # Both APIs in one service (Google Cloud Run)
 │   ├── server.py                # FastAPI app; mounts the Flask food API at /nutrition
