@@ -59,6 +59,7 @@ food101_model/
 
 food_vectorstore/
 *.csv
+!backend/data/foods.csv
 
 # ── AWS ──────────────────────────────────────────────
 

@@ -33,7 +33,7 @@ export default function ChatScreen() {
       const data = await tradingApi.askFoodQuestion(q)
       setMessages(prev => [...prev, {
         role:    'assistant',
-        content: data.answer,
+        content: data.answer || data.message || 'Sorry, I could not get an answer. Please try again.',
         sources: data.sources
       }])
     } catch {

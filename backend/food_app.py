@@ -1,30 +1,20 @@
-import os, snowflake.connector
 from flask import Flask, request, jsonify
-from flask_cors import CORS
 from datetime import datetime
 from ml_predictor import FoodMLClassifier
+from food_data import get_conn, source_name, search_foods
+
+# Served under /nutrition by server.py (CORS is handled there).
 app = Flask(__name__)
-CORS(app)
 print("Pre-loading ML models...")
-predictor = FoodMLClassifier() 
+predictor = FoodMLClassifier()
 print("Models ready!")
 
 def get_predictor():
     return predictor
 
-def get_conn():
-    return snowflake.connector.connect(
-        account = os.environ["SNOWFLAKE_ACCOUNT"],
-        user = os.environ["SNOWFLAKE_USER"],
-        password = os.environ["SNOWFLAKE_PASSWORD"],
-        warehouse = 'FOOD_WH',
-        database = 'FOOD_DB',
-        schema = 'CLEAN'
-    )
-
 @app.route('/health')
 def health():
-    return jsonify({"status" : "ok", "version" : "3.0.0", "ml" : "enabled"})
+    return jsonify({"status" : "ok", "version" : "3.1.0", "ml" : "enabled", "data" : source_name()})
 
 @app.route('/predict/image', methods = ['POST'])
 def predict_image():
@@ -38,11 +28,8 @@ def predict_image():
 
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute('''
-        SELECT name, calories, protein, carbs, fat, fiber, sugar
-        FROM FOODS WHERE name LIKE %s LIMIT 1
-                ''', (f'%{top_food.split()[0].lower()}%',))
-    row = cur.fetchone()
+    found = search_foods(cur, top_food, limit=1)
+    row = found[0] if found else None
     conn.close()
 
     nutrition = {}
@@ -71,11 +58,7 @@ def predict_text():
     category = p.predict_category(food_name)
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute('''
-        SELECT name, calories, protein, carbs, fat, fiber, sugar
-        FROM FOODS WHERE name LIKE %s LIMIT 3
-                ''', (f"%{food_name.lower()}%", ))
-    rows = [{"name" : row[0], "calories" : row[1], "protein" : row[2], "carbs" : row[3], "fat" : row[4], "fiber" : row[5], "sugar" : row[6]} for row in cur.fetchall()]
+    rows = [{"name" : row[0], "calories" : row[1], "protein" : row[2], "carbs" : row[3], "fat" : row[4], "fiber" : row[5], "sugar" : row[6]} for row in search_foods(cur, food_name, limit=3)]
     conn.close()
     return jsonify({
         "food" : food_name,
@@ -87,13 +70,9 @@ def predict_text():
 def look_up_food(name):
     conn = get_conn()
     cur  = conn.cursor()
-    cur.execute("""
-        SELECT name, calories, protein, carbs, fat, fiber, sugar, nutrition_category
-        FROM FOODS WHERE name LIKE %s LIMIT 5
-    """, (f"%{name.lower()}%",))
     rows = [{"name":r[0],"calories":r[1],"protein":r[2],"carbs":r[3],
              "fat":r[4],"fiber":r[5],"sugar":r[6],"category":r[7]}
-            for r in cur.fetchall()]
+            for r in search_foods(cur, name, limit=5)]
     conn.close()
     if not rows:
         return jsonify({"error": f"{name} not found"}), 404
@@ -111,11 +90,8 @@ def analyse():
     breakdown = []
     try:
         for item in items:
-            cur.execute("""
-                SELECT name, calories, protein, carbs, fat, fiber, sugar
-                FROM FOODS WHERE name LIKE %s LIMIT 1
-            """, (f"%{item['name'].lower()}%",))
-            row = cur.fetchone()
+            found = search_foods(cur, item['name'], limit=1)
+            row = found[0] if found else None
             if row:
                 qty   = item.get('quantity', 1)
                 entry = {

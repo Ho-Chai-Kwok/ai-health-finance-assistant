@@ -1,4 +1,7 @@
-const EC2_URL =  'http://192.168.0.152:5001'
+// Set at build time (Vercel env / frontend/.env): the backend's /nutrition
+// routes. Defaults to a backend running locally (uvicorn server:app --port 7860).
+const API = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:7860').replace(/\/$/, '')
+const EC2_URL = `${API}/nutrition`
 
 export const foodApi = {
     health: async () => {
