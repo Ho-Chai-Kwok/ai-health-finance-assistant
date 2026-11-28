@@ -9,8 +9,12 @@ table (data/foods.csv, built by scripts/build_food_csv.py) is loaded into
 SQLite. Meal logs then go to a local SQLite file and reset when the server
 restarts.
 
-Both return a DB-API connection, and queries use Snowflake's %s
-placeholders, so callers don't care which one they got.
+Meal logs can live elsewhere: with MEALS_DATABASE_URL set (a Postgres URL,
+e.g. Supabase's connection pooler), they're stored there permanently;
+otherwise they go wherever the foods are.
+
+All of these return a DB-API connection, and queries use %s placeholders,
+so callers don't care which one they got.
 """
 import csv
 import os
@@ -73,6 +77,7 @@ def _init_sqlite():
                 fat REAL, fiber REAL, sugar REAL, nutrition_category TEXT
             );
             CREATE TABLE IF NOT EXISTS MEAL_LOGS (
+                user_id TEXT,
                 meal_name TEXT, food_name TEXT, quantity REAL,
                 calories REAL, protein REAL, carbs REAL,
                 fat REAL, fiber REAL, sugar REAL,
@@ -112,6 +117,62 @@ def get_conn():
 
 def source_name():
     return "snowflake" if USE_SNOWFLAKE else "usda-sr-legacy (bundled)"
+
+
+# ---- Meal logs ---------------------------------------------------------
+
+MEALS_DATABASE_URL = os.environ.get("MEALS_DATABASE_URL")
+_pg_lock = threading.Lock()
+_pg_ready = False
+
+
+def _init_postgres(conn):
+    global _pg_ready
+    with _pg_lock:
+        if _pg_ready:
+            return
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS meal_logs (
+                    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                    meal_name  text NOT NULL,
+                    food_name  text NOT NULL,
+                    quantity   double precision NOT NULL,
+                    calories   double precision, protein double precision,
+                    carbs      double precision, fat     double precision,
+                    fiber      double precision, sugar   double precision,
+                    logged_at  timestamptz NOT NULL DEFAULT now()
+                )
+                """
+            )
+            # One person's log each (Supabase Auth user id); rows logged
+            # before accounts existed have none and are never shown.
+            cur.execute("ALTER TABLE meal_logs ADD COLUMN IF NOT EXISTS user_id uuid")
+            cur.execute("CREATE INDEX IF NOT EXISTS meal_logs_user ON meal_logs (user_id, logged_at DESC)")
+            # Only this backend (the table owner) touches it. With RLS on and
+            # no policies, Supabase's public API keys can't read or write it.
+            cur.execute("ALTER TABLE meal_logs ENABLE ROW LEVEL SECURITY")
+        conn.commit()
+        _pg_ready = True
+
+
+def get_meals_conn():
+    if MEALS_DATABASE_URL:
+        import psycopg
+
+        # prepare_threshold=None: Supabase's transaction pooler can't keep
+        # server-side prepared statements between requests.
+        conn = psycopg.connect(MEALS_DATABASE_URL, prepare_threshold=None, connect_timeout=10)
+        _init_postgres(conn)
+        return conn
+    return get_conn()
+
+
+def meals_source_name():
+    if MEALS_DATABASE_URL:
+        return "postgres"
+    return "snowflake" if USE_SNOWFLAKE else "sqlite (resets on restart)"
 
 
 FOOD_COLUMNS = "name, calories, protein, carbs, fat, fiber, sugar, nutrition_category"

@@ -1,3 +1,5 @@
+import { authHeader } from './supabase'
+
 // Set at build time (Vercel env / frontend/.env): the backend's /nutrition
 // routes. Defaults to a backend running locally (uvicorn server:app --port 7860).
 const API = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:7860').replace(/\/$/, '')
@@ -39,17 +41,20 @@ analyseImage: async (imageFile) => {
     }
 },
 
+    // Meal logs belong to the signed-in user; signed out, these return
+    // { error, auth_required } / an empty list.
     logMeal: async (mealName, items) => {
         const res = await fetch(`${EC2_URL}/analyse`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
             body: JSON.stringify({ meal_name: mealName, items })
         })
         return res.json()
     },
 
     getMealHistory: async () => {
-        const res = await fetch(`${EC2_URL}/history`)
-        return res.json()
+        const res = await fetch(`${EC2_URL}/history`, { headers: await authHeader() })
+        const data = await res.json()
+        return Array.isArray(data) ? data : []
     }
 }
