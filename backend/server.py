@@ -20,7 +20,7 @@ origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",") 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
 app.mount("/nutrition", WSGIMiddleware(food_flask_app))

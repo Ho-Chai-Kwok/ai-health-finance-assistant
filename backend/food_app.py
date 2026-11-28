@@ -1,7 +1,7 @@
 from flask import Flask, request, jsonify
 from datetime import datetime, timezone
 from ml_predictor import FoodMLClassifier
-from food_data import get_conn, get_meals_conn, source_name, meals_source_name, search_foods_scored
+from food_data import get_conn, get_meals_conn, source_name, meals_source_name, meals_id_column, search_foods_scored
 import auth
 import ai_estimate
 import limits
@@ -194,8 +194,9 @@ def history():
     where, params = ("WHERE user_id = %s", (user_id,)) if user_id else ("WHERE user_id IS NULL", ())
     # One row per food logged, newest first, with the exact time (UTC,
     # ISO 8601) so the app can show local times and group by local day.
+    id_col = meals_id_column() or "NULL"
     cur.execute(f"""
-        SELECT food_name, meal_name, quantity, calories, protein, carbs, fat, logged_at
+        SELECT food_name, meal_name, quantity, calories, protein, carbs, fat, logged_at, {id_col}
         FROM MEAL_LOGS
         {where}
         ORDER BY logged_at DESC LIMIT 200
@@ -209,9 +210,34 @@ def history():
         "carbs":    round(r[5] or 0, 1),
         "fat":      round(r[6] or 0, 1),
         "logged_at": _iso_utc(r[7]),
+        "id":       r[8],
     } for r in cur.fetchall()]
     conn.close()
     return jsonify(rows)
+
+@app.route('/history/<int:entry_id>', methods=['DELETE'])
+def delete_entry(entry_id):
+    """Delete one logged food, only if it belongs to the signed-in user."""
+    try:
+        user_id = auth.user_id_from_header(request.headers.get("Authorization"))
+    except auth.AuthError as e:
+        return jsonify({"error": str(e), "auth_required": True}), 401
+    id_col = meals_id_column()
+    if not id_col:
+        return jsonify({"error": "Deleting isn't supported for this meal log"}), 400
+    owner, params = ("user_id = %s", (entry_id, user_id)) if user_id else ("user_id IS NULL", (entry_id,))
+    conn = get_meals_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM MEAL_LOGS WHERE {id_col} = %s AND {owner}", params)
+        deleted = cur.rowcount
+        conn.commit()
+    finally:
+        conn.close()
+    if not deleted:
+        return jsonify({"error": "Entry not found"}), 404
+    return jsonify({"deleted": entry_id})
+
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5001, debug=True)

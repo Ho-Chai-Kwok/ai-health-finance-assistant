@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useUser } from '../services/supabase'
 import GramsInput, { parseGrams } from '../components/GramsInput'
-import { entryTitle, timeLabel, groupByDay, todayKey } from '../services/meals'
+import { entryTitle, prettyFood, timeLabel, groupByDay, todayKey, bySource, confirmDelete } from '../services/meals'
 import {
   View, Text, StyleSheet, ScrollView, TextInput,
   TouchableOpacity, ActivityIndicator, RefreshControl
@@ -56,6 +56,18 @@ export default function MealLogScreen() {
       setSearch(''); setSearchResult(null); setOptions([]); setGrams('100')
       loadHistory()
     } catch { alert('Could not log meal') }
+  }
+
+  const [deleting, setDeleting] = useState(null)
+  const removeEntry = async (e) => {
+    if (!e.id || !confirmDelete(`Delete ${prettyFood(e.food)} (${e.grams} g, ${Math.round(e.calories)} kcal) from ${timeLabel(e.logged_at)}?`)) return
+    setDeleting(e.id)
+    try {
+      const res = await foodApi.deleteMeal(e.id)
+      if (res.error) alert(res.error)
+      await loadHistory()
+    } catch { alert('Could not delete that entry') }
+    finally { setDeleting(null) }
   }
 
   const days = groupByDay(history)
@@ -163,16 +175,37 @@ export default function MealLogScreen() {
               <Text style={styles.dayLabel}>{day.label}</Text>
               <Text style={styles.dayTotal}>{Math.round(day.totals.calories)} kcal</Text>
             </View>
-            {day.entries.map((e, i) => (
-              <View key={i} style={styles.historyRow}>
-                <View style={styles.entryLeft}>
-                  <Text style={styles.mealName} numberOfLines={1}>{entryTitle(e)}</Text>
-                  <Text style={styles.mealDate}>{timeLabel(e.logged_at)} · {e.grams} g</Text>
+            {bySource(day.entries).map(group => (
+              <View key={group.key} style={styles.group}>
+                <View style={styles.groupHeader}>
+                  <Ionicons name={group.icon} size={13} color={COLORS.secondary} />
+                  <Text style={styles.groupLabel}>{group.label}</Text>
+                  <Text style={styles.groupTotal}>{Math.round(group.totals.calories)} kcal</Text>
                 </View>
-                <View style={styles.mealRight}>
-                  <Text style={styles.mealCal}>{Math.round(e.calories)} kcal</Text>
-                  <Text style={styles.mealPro}>{e.protein.toFixed(1)}g protein</Text>
-                </View>
+                {group.entries.map((e, i) => (
+                  <View key={e.id ?? i} style={styles.historyRow}>
+                    <View style={styles.entryLeft}>
+                      <Text style={styles.mealName} numberOfLines={1}>{prettyFood(e.food)}</Text>
+                      <Text style={styles.mealDate}>{timeLabel(e.logged_at)} · {e.grams} g</Text>
+                    </View>
+                    <View style={styles.mealRight}>
+                      <Text style={styles.mealCal}>{Math.round(e.calories)} kcal</Text>
+                      <Text style={styles.mealPro}>{e.protein.toFixed(1)}g protein</Text>
+                    </View>
+                    {e.id != null && (
+                      <TouchableOpacity
+                        style={styles.deleteBtn}
+                        onPress={() => removeEntry(e)}
+                        disabled={deleting === e.id}
+                        accessibilityLabel={`Delete ${prettyFood(e.food)}`}
+                      >
+                        {deleting === e.id
+                          ? <ActivityIndicator size="small" color={COLORS.danger} />
+                          : <Ionicons name="trash-outline" size={18} color={COLORS.danger} />}
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                ))}
               </View>
             ))}
           </View>
@@ -256,6 +289,11 @@ const styles = StyleSheet.create({
   dayLabel:     { fontSize: 13, fontWeight: '700', color: COLORS.text },
   dayTotal:     { fontSize: 13, fontWeight: '700', color: COLORS.success },
   entryLeft:    { flex: 1, paddingRight: 8 },
+  group:        { marginTop: 4 },
+  groupHeader:  { flexDirection: 'row', alignItems: 'center', gap: 5, paddingTop: 8, paddingBottom: 2 },
+  groupLabel:   { flex: 1, fontSize: 12, fontWeight: '600', color: COLORS.secondary, textTransform: 'uppercase', letterSpacing: 0.4 },
+  groupTotal:   { fontSize: 12, color: COLORS.secondary },
+  deleteBtn:    { paddingLeft: 12, paddingVertical: 6, justifyContent: 'center' },
   totalsRow:    { flexDirection: 'row', paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: '#F2F2F7' },
   totalsHead:   { borderBottomColor: '#E5E5EA' },
   totalsHeadText: { fontSize: 11, color: COLORS.secondary, fontWeight: '600' },
