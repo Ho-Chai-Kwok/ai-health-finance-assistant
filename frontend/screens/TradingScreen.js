@@ -6,6 +6,9 @@ import {
 import { Ionicons } from '@expo/vector-icons'
 import { tradingApi } from '../services/tradingApi'
 import { COLORS } from '../constants/colors'
+import { PriceChart, RsiChart, ScoreBreakdown } from '../components/StockCharts'
+
+const pctText = (v) => (v == null ? '–' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%`)
 
 export default function TradingScreen() {
   const [ticker, setTicker] = useState('')
@@ -118,21 +121,53 @@ export default function TradingScreen() {
       ))}
     </View>
 
+    <ScoreBreakdown score={result.score} factors={result.factors} />
+    <PriceChart chart={result.chart} />
+    <RsiChart chart={result.chart} />
+
+    {result.indicators?.price != null && (
+      <View style={styles.indGrid}>
+        {[
+          ['1 month',  pctText(result.indicators.change_1m)],
+          ['3 months', pctText(result.indicators.change_3m)],
+          ['6 months', pctText(result.indicators.change_6m)],
+          ['52-week range', `$${result.indicators.low_52w} – $${result.indicators.high_52w}`],
+          ['Volatility', `${result.indicators.volatility}% / yr`],
+          ['Max drawdown', `${result.indicators.max_drawdown}%`],
+          ['MACD', result.indicators.macd_hist > 0 ? 'Bullish' : 'Bearish'],
+          ['50-day avg', `$${result.indicators.sma50}`],
+        ].map(([label, value]) => (
+          <View key={label} style={styles.indItem}>
+            <Text style={styles.metricLabel}>{label}</Text>
+            <Text style={[styles.indValue, String(value).startsWith('+') && { color: COLORS.success },
+              String(value).startsWith('-') && { color: COLORS.danger }]}>{value}</Text>
+          </View>
+        ))}
+      </View>
+    )}
+
     <Text style={styles.reasoningTitle}>AI Analysis</Text>
     {/* Split reasoning by newlines and render each line */}
     {result.reasoning?.split('\n').filter(line => line.trim()).map((line, i) => (
       <Text key={i} style={[
         styles.reasoning,
-        line.startsWith('Signal:') && { fontWeight: 'bold', color: COLORS.text },
+        line.startsWith('Signal:') && { fontWeight: 'bold', color: '#fff' },
         line.startsWith('Bull') && { color: COLORS.success },
         line.startsWith('Bear') && { color: COLORS.danger },
         line.startsWith('Target') && { color: COLORS.primary, fontWeight: '600' },
       ]}>
-        {line}cd
+        {line}
       </Text>
     ))}
+    <Text style={styles.disclaimer}>Educational demo, not financial advice.</Text>
   </View>
 )}
+      {loading && !result && (
+        <View style={styles.card}>
+          <ActivityIndicator color="#4DA3FF" />
+          <Text style={styles.loadingText}>Analysing {ticker || 'stock'}: prices, news, indicators… (about 10 s)</Text>
+        </View>
+      )}
 
       {/* Watchlist */}
       <View style={styles.card}>
@@ -147,9 +182,12 @@ export default function TradingScreen() {
             style={styles.watchRow}
           >
             <Text style={styles.watchTicker}>{s.ticker}</Text>
-            <Text>${s.price}</Text>
-            <Text style={{ color: signalColor(s.signal) }}>
-              {s.signal}
+            <Text style={styles.watchPrice}>${s.price}</Text>
+            <Text style={[styles.watchChange, { color: (s.change_1m ?? 0) >= 0 ? COLORS.success : COLORS.danger }]}>
+              {s.change_1m != null ? `${pctText(s.change_1m)} 1m` : ''}
+            </Text>
+            <Text style={[styles.watchSignal, { color: signalColor(s.signal) }]}>
+              {s.signal}{s.score != null ? ` ${s.score > 0 ? '+' : ''}${s.score}` : ''}
             </Text>
           </TouchableOpacity>
         ))}
@@ -164,6 +202,23 @@ export default function TradingScreen() {
   )
 }
  const styles = StyleSheet.create({
+  // Result header (these were missing, so the card rendered unstyled)
+  signalHeader:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  signalBadge:    { paddingVertical: 8, paddingHorizontal: 16, borderRadius: 10 },
+  signalText:     { color: '#fff', fontWeight: '800', fontSize: 18, letterSpacing: 1 },
+  metricsRow:     { flexDirection: 'row', marginTop: 14, backgroundColor: '#1A1A1A', borderRadius: 12, padding: 10 },
+  metric:         { flex: 1, alignItems: 'center' },
+  metricLabel:    { color: '#8E8E93', fontSize: 12 },
+  metricValue:    { color: '#fff', fontSize: 15, fontWeight: '700', marginTop: 3 },
+  reasoningTitle: { color: '#fff', fontSize: 16, fontWeight: '700', marginTop: 16, marginBottom: 6 },
+  indGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12, backgroundColor: '#1A1A1A', borderRadius: 12, padding: 8 },
+  indItem: { width: '50%', padding: 6 },
+  indValue: { color: '#fff', fontSize: 14, fontWeight: '600', marginTop: 2 },
+  disclaimer: { color: '#777', fontSize: 11, marginTop: 12, textAlign: 'center' },
+  loadingText: { color: '#9A9A9A', textAlign: 'center', marginTop: 10, fontSize: 13 },
+  watchPrice: { color: '#E5E5EA', fontSize: 14, width: 80, textAlign: 'right' },
+  watchChange: { fontSize: 13, width: 80, textAlign: 'right' },
+  watchSignal: { fontSize: 13, fontWeight: '700', width: 70, textAlign: 'right' },
   container: {
     flex: 1,
     backgroundColor: '#0f0f0f',
