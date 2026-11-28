@@ -49,6 +49,10 @@ class _Cursor:
     def fetchall(self):
         return self._cur.fetchall()
 
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
 
 class _Connection:
     def __init__(self, conn):
@@ -170,6 +174,14 @@ def get_meals_conn():
         _init_postgres(conn)
         return conn
     return get_conn()
+
+
+def meals_id_column():
+    """Column that identifies one meal-log row: Postgres has an id, the
+    SQLite fallback its built-in rowid; Snowflake's table has neither."""
+    if MEALS_DATABASE_URL:
+        return "id"
+    return None if USE_SNOWFLAKE else "rowid"
 
 
 def meals_source_name():

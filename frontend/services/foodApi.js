@@ -52,6 +52,13 @@ analyseImage: async (imageFile) => {
         return res.json()
     },
 
+    deleteMeal: async (id) => {
+        const res = await fetch(`${EC2_URL}/history/${encodeURIComponent(id)}`, {
+            method: 'DELETE', headers: await authHeader()
+        })
+        return res.json()
+    },
+
     getMealHistory: async () => {
         const res = await fetch(`${EC2_URL}/history`, { headers: await authHeader() })
         const data = await res.json()

@@ -60,3 +60,19 @@ export function groupByDay(history) {
     .sort((a, b) => (a[0] < b[0] ? 1 : -1))
     .map(([key, entries]) => ({ key, label: dayLabel(key), entries, totals: totals(entries) }))
 }
+
+// Within a day: scanned foods and foods added by search, each with totals.
+export function bySource(entries) {
+  return [
+    { key: 'scan',   label: 'Scanned',        icon: 'camera' },
+    { key: 'manual', label: 'Added manually', icon: 'create' },
+  ].map(g => {
+    const list = entries.filter(e => (e.source === 'scan' ? 'scan' : 'manual') === g.key)
+    return { ...g, entries: list, totals: totals(list) }
+  }).filter(g => g.entries.length)
+}
+
+export function confirmDelete(message) {
+  // Web build: the browser's own confirm dialog.
+  return typeof window !== 'undefined' && window.confirm ? window.confirm(message) : true
+}
