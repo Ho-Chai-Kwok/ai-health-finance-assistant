@@ -40,6 +40,10 @@ export default function TradingScreen() {
 
     try {
       const data = await tradingApi.analyseStock(sym)
+      if (data?.error) {
+        alert(data.message || 'Stock analysis failed')
+        return
+      }
       setResult(data)
     } catch (err) {
       console.log('Analyse error:', err.message)

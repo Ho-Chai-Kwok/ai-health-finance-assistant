@@ -9,7 +9,20 @@ from langchain_community.tools import DuckDuckGoSearchRun
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 
-llm    = ChatOpenAI(model="gpt-3.5-turbo", temperature=0)
+import os
+
+# Created on first use, so the server still starts (and the food features
+# still work) when no OPENAI_API_KEY is configured.
+_llm = None
+
+
+def get_llm():
+    global _llm
+    if _llm is None:
+        _llm = ChatOpenAI(model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"), temperature=0)
+    return _llm
+
+
 search = DuckDuckGoSearchRun()
 
 class TradingState(TypedDict):
@@ -25,12 +38,27 @@ class TradingState(TypedDict):
     should_trade:    bool
     messages:        Annotated[list, operator.add]
 
+# Yahoo rate-limits shared cloud IPs, so each ticker's prices are reused
+# for 15 minutes, and a failed fetch is retried once after a pause.
+_PRICE_TTL = 900
+_price_cache = {}
+
+
 def fetch_price(state):
     """Use history only — avoids the rate-limited stock.info call"""
+    cached = _price_cache.get(state["ticker"])
+    if cached and time.time() - cached[0] < _PRICE_TTL:
+        return {"price_data": cached[1], "messages": ["price_cached"]}
     try:
-        time.sleep(1)  
         stock = yf.Ticker(state["ticker"])
-        hist  = stock.history(period="30d")
+        try:
+            hist = stock.history(period="30d")
+        except Exception as e:  # e.g. YFRateLimitError
+            print("PRICE RETRY:", e)
+            hist = None
+        if hist is None or hist.empty:
+            time.sleep(3)
+            hist = stock.history(period="30d")
 
         if hist.empty:
             raise ValueError("No history data")
@@ -42,16 +70,15 @@ def fetch_price(state):
         change  = ((current - start) / start) * 100 if start > 0 else 0
         vol     = float(hist["Close"].pct_change().std() * 100)
 
-        return {
-            "price_data": {
-                "current_price": round(current, 2),
-                "52w_high":      round(high, 2),
-                "52w_low":       round(low, 2),
-                "30d_change":    round(change, 2),
-                "volatility":    round(vol, 2),
-            },
-            "messages": ["price_ok"]
+        price_data = {
+            "current_price": round(current, 2),
+            "52w_high":      round(high, 2),
+            "52w_low":       round(low, 2),
+            "30d_change":    round(change, 2),
+            "volatility":    round(vol, 2),
         }
+        _price_cache[state["ticker"]] = (time.time(), price_data)
+        return {"price_data": price_data, "messages": ["price_ok"]}
 
     except Exception as e:
         print("PRICE ERROR:", e)
@@ -75,7 +102,7 @@ def fetch_news_node(state):
 
 def sentiment_node(state):
     try:
-        res  = llm.invoke(f"""Return ONLY JSON: {{"score":0.1,"label":"NEUTRAL"}}
+        res  = get_llm().invoke(f"""Return ONLY JSON: {{"score":0.1,"label":"NEUTRAL"}}
 Text: {state['news'][:1000]}""")
         data = json.loads(res.content.replace("```json","").replace("```","").strip())
         return {
@@ -98,17 +125,24 @@ def risk_node(state):
     return {"risk_level": risk, "messages": ["risk_ok"]}
 
 def route(state):
+    # No real price: don't let the model invent a signal from $0.
+    if not state["price_data"].get("current_price"):
+        return "skip"
     if state["risk_level"] == "HIGH" and state["sentiment_score"] < 0:
         return "skip"
     return "signal"
 
 def skip_node(state):
+    if not state["price_data"].get("current_price"):
+        return {"signal": "HOLD", "confidence": 0.0,
+                "reasoning": "Live market data is unavailable right now, so no signal was generated. Please try again in a few minutes.",
+                "should_trade": False}
     return {"signal": "HOLD", "confidence": 0.3,
             "reasoning": "Risk too high", "should_trade": False}
 
 def signal_node(state):
     try:
-        res = llm.invoke(f"""Analyse this stock and return JSON only.
+        res = get_llm().invoke(f"""Analyse this stock and return JSON only.
 
 Ticker: {state['ticker']}
 Price: ${state['price_data']['current_price']}

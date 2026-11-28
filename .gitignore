@@ -59,6 +59,7 @@ food101_model/
 
 food_vectorstore/
 *.csv
+!backend/data/foods.csv
 
 # ── AWS ──────────────────────────────────────────────
 
@@ -82,3 +83,6 @@ logs/
 .env
 .env.*
 !.env.example
+
+# Vercel CLI link
+.vercel
