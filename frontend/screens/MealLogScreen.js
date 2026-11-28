@@ -14,6 +14,7 @@ export default function MealLogScreen() {
   const [searchResult, setSearchResult] = useState(null)
   const [quantity, setQuantity]       = useState('1')
   const [loading, setLoading]         = useState(false)
+  const [options, setOptions]         = useState([])
   const [refreshing, setRefreshing]   = useState(false)
 
   const user = useUser()
@@ -34,7 +35,9 @@ export default function MealLogScreen() {
   setLoading(true)
   try {
     const data = await foodApi.lookupFood(encodeURIComponent(search.trim()))
-    setSearchResult(Array.isArray(data) ? data[0] : data)
+    if (!Array.isArray(data) || !data.length) { setOptions([]); setSearchResult(null); alert('Food not found'); return }
+    setOptions(data)
+    setSearchResult(data[0])
   } catch { alert('Food not found') }
   finally { setLoading(false) }
 }
@@ -47,7 +50,7 @@ export default function MealLogScreen() {
       }])
       if (res.error) { alert(res.error); return }
       alert(`✅ ${searchResult.name} logged!`)
-      setSearch(''); setSearchResult(null); setQuantity('1')
+      setSearch(''); setSearchResult(null); setOptions([]); setQuantity('1')
       loadHistory()
     } catch { alert('Could not log meal') }
   }
@@ -106,13 +109,26 @@ export default function MealLogScreen() {
 
         {searchResult && (
           <View style={styles.resultBox}>
-            <Text style={styles.resultName}>{searchResult.name}</Text>
+            <Text style={styles.resultName}>{searchResult.name.replace(/ \(ai estimate\)$/, '')}</Text>
+            {searchResult.source === 'ai_estimate' && (
+              <Text style={styles.aiNote}>✨ AI estimate (not in the USDA database)</Text>
+            )}
             <Text style={styles.resultMacros}>
-              {searchResult.calories} cal | {searchResult.protein}g protein |
+              Per 100 g: {searchResult.calories} cal | {searchResult.protein}g protein |
               {searchResult.carbs}g carbs | {searchResult.fat}g fat
             </Text>
+            {options.length > 1 && (
+              <View style={styles.options}>
+                <Text style={styles.optionsLabel}>Not quite? Other matches:</Text>
+                {options.filter(o => o.name !== searchResult.name).slice(0, 4).map(o => (
+                  <TouchableOpacity key={o.name} onPress={() => setSearchResult(o)}>
+                    <Text style={styles.option}>• {o.name.replace(/ \(ai estimate\)$/, ' (AI estimate)')}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
             <View style={styles.qtyRow}>
-              <Text style={styles.qtyLabel}>Servings:</Text>
+              <Text style={styles.qtyLabel}>Servings (100 g each):</Text>
               <TextInput
                 style={styles.qtyInput}
                 value={quantity}
@@ -181,6 +197,10 @@ const styles = StyleSheet.create({
                   padding: 10, borderRadius: 8, marginTop: 10,
                   justifyContent: 'center', alignItems: 'center', gap: 6 },
   logBtnText:   { color: '#fff', fontWeight: '600' },
+  aiNote:       { fontSize: 12, color: '#5856D6', marginTop: 2 },
+  options:      { marginTop: 10 },
+  optionsLabel: { fontSize: 12, color: '#8E8E93', marginBottom: 4 },
+  option:       { fontSize: 13, color: '#007AFF', paddingVertical: 3 },
   historyRow:   { flexDirection: 'row', justifyContent: 'space-between',
                   alignItems: 'center', paddingVertical: 10,
                   borderBottomWidth: 0.5, borderBottomColor: '#F2F2F7' },

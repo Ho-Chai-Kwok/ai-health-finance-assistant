@@ -44,12 +44,16 @@ def ok(cond, label):
 
 ok(meal({}, "banana").status_code == 401, "signed out: logging a meal is refused")
 ok(c.get("/history").status_code == 401, "signed out: history is refused")
-ok(meal({"Authorization": tok(A)}, "banana").status_code == 200, "user A logs banana")
-ok(meal({"Authorization": tok(B)}, "egg").status_code == 200, "user B logs egg")
+ra = meal({"Authorization": tok(A)}, "banana")
+rb = meal({"Authorization": tok(B)}, "egg")
+ok(ra.status_code == 200, "user A logs banana")
+ok(rb.status_code == 200, "user B logs egg")
+a_cal = ra.get_json()["totals"]["calories"]
+b_cal = rb.get_json()["totals"]["calories"]
 ha = c.get("/history", headers={"Authorization": tok(A)}).get_json()
 hb = c.get("/history", headers={"Authorization": tok(B)}).get_json()
-ok(len(ha) == 1 and ha[0]["calories"] == 89.0, f"A sees only A's meal ({ha})")
-ok(len(hb) == 1 and hb[0]["calories"] != 89.0, f"B sees only B's meal ({hb})")
+ok(len(ha) == 1 and ha[0]["calories"] == a_cal, f"A sees only A's meal ({ha})")
+ok(len(hb) == 1 and hb[0]["calories"] == b_cal, f"B sees only B's meal ({hb})")
 ok(meal({"Authorization": tok(A, k=other)}, "x").status_code == 401, "token signed with a different key is refused")
 ok(meal({"Authorization": tok(A, exp=int(time.time()) - 5)}, "x").status_code == 401, "expired token is refused")
 ok(meal({"Authorization": tok(A, aud="anon")}, "x").status_code == 401, "wrong audience is refused")

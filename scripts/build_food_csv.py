@@ -1,9 +1,14 @@
-"""Builds backend/data/foods.csv from the USDA FoodData Central "SR Legacy"
-download (public domain, ~7,800 foods, values per 100 g).
+"""Builds backend/data/foods.csv from USDA FoodData Central downloads
+(public domain, values per 100 g):
 
-    python scripts/build_food_csv.py path/to/FoodData_Central_sr_legacy_food_csv_*.zip
+  - SR Legacy: ~7,800 basic foods and ingredients ("eggs, raw")
+  - Survey (FNDDS): ~5,400 foods as people eat them, incl. mixed dishes
+    ("chicken curry", "rice, fried, nfs", sandwiches, takeaway)
 
-nutrition_category uses the same 7 labels as the DistilBERT classifier.
+    python scripts/build_food_csv.py path/to/sr_legacy.zip path/to/survey_fndds.zip
+
+`kind` is "ingredient" or "dish"; nutrition_category uses the same 7
+labels as the DistilBERT classifier.
 """
 import csv
 import io
@@ -19,8 +24,11 @@ NUTRIENTS = {  # FoodData Central nutrient ids
     "1004": "fat",       # Total lipid
     "1079": "fiber",
     "2000": "sugar",     # Sugars, total
+    # The Survey (FNDDS) download uses the older nutrient numbers instead.
+    "208": "calories", "203": "protein", "205": "carbs",
+    "204": "fat", "291": "fiber", "269": "sugar",
 }
-FIELDS = ["name", "calories", "protein", "carbs", "fat", "fiber", "sugar", "nutrition_category"]
+FIELDS = ["name", "calories", "protein", "carbs", "fat", "fiber", "sugar", "nutrition_category", "kind"]
 
 
 def category(n):
@@ -33,7 +41,8 @@ def category(n):
     return "balanced"
 
 
-def main(zip_path, out=Path(__file__).resolve().parent.parent / "backend" / "data" / "foods.csv"):
+def read_zip(zip_path):
+    """{fdc_id: (name, {nutrient: value})} for one FoodData Central zip."""
     with zipfile.ZipFile(zip_path) as z:
         def rows(suffix):
             name = next(n for n in z.namelist() if n.endswith(suffix))
@@ -45,21 +54,30 @@ def main(zip_path, out=Path(__file__).resolve().parent.parent / "backend" / "dat
             key = NUTRIENTS.get(r["nutrient_id"])
             if key:
                 values[r["fdc_id"]][key] = float(r["amount"] or 0)
+    return {i: (n, values.get(i, {})) for i, n in names.items()}
 
-    out.parent.mkdir(parents=True, exist_ok=True)
-    kept = 0
-    with open(out, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
-        w.writeheader()
-        for fdc_id, name in sorted(names.items(), key=lambda kv: kv[1].lower()):
-            v = values.get(fdc_id, {})
+
+def main(zip_paths, out=Path(__file__).resolve().parent.parent / "backend" / "data" / "foods.csv"):
+    foods = {}  # lower-cased name -> row (first source wins on duplicates)
+    for zip_path in zip_paths:
+        kind = "dish" if "survey" in Path(zip_path).name.lower() or "fndds" in Path(zip_path).name.lower() else "ingredient"
+        for name, v in read_zip(zip_path).values():
             if "calories" not in v:
                 continue
             n = {k: round(v.get(k, 0.0), 1) for k in NUTRIENTS.values()}
-            w.writerow({"name": name.lower(), **n, "nutrition_category": category(n)})
-            kept += 1
-    print(f"wrote {kept} foods to {out}")
+            foods.setdefault(name.lower(), {"name": name.lower(), **n,
+                                            "nutrition_category": category(n), "kind": kind})
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS)
+        w.writeheader()
+        for key in sorted(foods):
+            w.writerow(foods[key])
+    kinds = defaultdict(int)
+    for r in foods.values():
+        kinds[r["kind"]] += 1
+    print(f"wrote {len(foods)} foods to {out} ({dict(kinds)})")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1:])
