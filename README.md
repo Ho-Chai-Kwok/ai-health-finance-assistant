@@ -224,7 +224,9 @@ uvicorn server:app --port 7860
 ```
 
 Without `SNOWFLAKE_*` set, food data comes from `backend/data/foods.csv`
-(USDA SR Legacy, 7,793 foods, rebuilt with `scripts/build_food_csv.py`) and
+(USDA SR Legacy + Survey/FNDDS: 13,124 ingredients and dishes, rebuilt
+with `scripts/build_food_csv.py`); searches that match no USDA food fully
+get a labelled gpt-4o-mini estimate (`backend/ai_estimate.py`); and
 meal logs go to a local SQLite file. Set `SNOWFLAKE_ACCOUNT`,
 `SNOWFLAKE_USER` and `SNOWFLAKE_PASSWORD` to use the Snowflake pipeline
 instead. Or run it all with `docker compose up --build` (see `.env.example`).
@@ -284,7 +286,9 @@ FOODAPI/
 │   ├── food_rag.py              # ChromaDB RAG pipeline
 │   ├── food_data.py             # Snowflake, or bundled USDA data in SQLite
 │   ├── limits.py                # Per-visitor and daily AI spending limits
-│   ├── data/foods.csv           # USDA SR Legacy, 7,793 foods (per 100 g)
+│   ├── data/foods.csv           # USDA SR Legacy + FNDDS, 13,124 foods (per 100 g)
+│   ├── ai_estimate.py           # Labelled AI nutrition estimates for anything else
+│   ├── auth.py                  # Verifies Supabase Auth sign-ins (JWKS, ES256)
 │   ├── requirements.txt
 │   └── Dockerfile
 │

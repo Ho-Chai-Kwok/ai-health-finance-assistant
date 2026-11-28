@@ -1,8 +1,10 @@
 from flask import Flask, request, jsonify
 from datetime import datetime
 from ml_predictor import FoodMLClassifier
-from food_data import get_conn, get_meals_conn, source_name, meals_source_name, search_foods
+from food_data import get_conn, get_meals_conn, source_name, meals_source_name, search_foods_scored
 import auth
+import ai_estimate
+import limits
 
 # Served under /nutrition by server.py (CORS is handled there).
 app = Flask(__name__)
@@ -12,6 +14,34 @@ print("Models ready!")
 
 def get_predictor():
     return predictor
+
+
+def find_foods(cur, term, limit=5):
+    """USDA matches for `term`, with an AI estimate first when none of them
+    contains every search word. Estimates obey the AI spending limits; if
+    AI is off or over its limit, the partial USDA matches are returned."""
+    if ai_estimate.is_estimate_name(term):
+        row = ai_estimate.cached(term) or _try_estimate(term)
+        return [row] if row else []
+    scored = search_foods_scored(cur, term, limit)
+    rows = [row for row, _ in scored]
+    if scored and scored[0][1] >= 1.0:
+        return rows
+    est = _try_estimate(term)
+    return ([est] + rows)[:limit] if est else rows
+
+
+def _try_estimate(term):
+    if ai_estimate.cached(term) is None:
+        try:
+            limits.spend_for_ip(limits.ip_from_headers(request.headers, request.remote_addr), 1)
+        except limits.LimitError:
+            return None
+    try:
+        return ai_estimate.estimate(term)
+    except Exception as e:
+        print("AI ESTIMATE ERROR:", e)
+        return None
 
 @app.route('/health')
 def health():
@@ -29,7 +59,7 @@ def predict_image():
 
     conn = get_conn()
     cur = conn.cursor()
-    found = search_foods(cur, top_food, limit=1)
+    found = find_foods(cur, top_food, limit=1)
     row = found[0] if found else None
     conn.close()
 
@@ -59,7 +89,7 @@ def predict_text():
     category = p.predict_category(food_name)
     conn = get_conn()
     cur = conn.cursor()
-    rows = [{"name" : row[0], "calories" : row[1], "protein" : row[2], "carbs" : row[3], "fat" : row[4], "fiber" : row[5], "sugar" : row[6]} for row in search_foods(cur, food_name, limit=3)]
+    rows = [{"name" : row[0], "calories" : row[1], "protein" : row[2], "carbs" : row[3], "fat" : row[4], "fiber" : row[5], "sugar" : row[6]} for row in find_foods(cur, food_name, limit=3)]
     conn.close()
     return jsonify({
         "food" : food_name,
@@ -72,8 +102,9 @@ def look_up_food(name):
     conn = get_conn()
     cur  = conn.cursor()
     rows = [{"name":r[0],"calories":r[1],"protein":r[2],"carbs":r[3],
-             "fat":r[4],"fiber":r[5],"sugar":r[6],"category":r[7]}
-            for r in search_foods(cur, name, limit=5)]
+             "fat":r[4],"fiber":r[5],"sugar":r[6],"category":r[7],
+             "source": {"ai": "ai_estimate", "dish": "usda_dish"}.get(r[8], "usda")}
+            for r in find_foods(cur, name, limit=5)]
     conn.close()
     if not rows:
         return jsonify({"error": f"{name} not found"}), 404
@@ -100,7 +131,7 @@ def analyse():
     breakdown = []
     try:
         for item in items:
-            found = search_foods(cur, str(item.get('name', '')), limit=1)
+            found = find_foods(cur, str(item.get('name', '')), limit=1)
             row = found[0] if found else None
             if row:
                 try:
