@@ -34,12 +34,16 @@
 - **DistilBERT** model fine-tuned on 140 food examples classifies food into 7 nutrition categories
 
 ### 📈 Trading AI
-- **LangGraph** multi-node agent autonomously analyses any stock ticker
-- Fetches **live price history** (yfinance) + **web news** (DuckDuckGo) in parallel
-- GPT-3.5 powered **sentiment analysis** → risk assessment → signal generation
-- Generates **BUY / HOLD / SELL** signals with detailed AI reasoning
-- Conditional logic — skips trade if HIGH risk + negative sentiment
-- Pre-loaded watchlist: **AAPL, TSLA, NVDA, GOOGL, MSFT**
+- **LangGraph** agent analyses any stock ticker: a year of prices (yfinance) + web news (DuckDuckGo)
+- **Technical indicators** (`backend/indicators.py`): 20/50/200-day averages, RSI, MACD,
+  1/3/6-month momentum, annualised volatility, max drawdown, 52-week range
+- **Transparent score** from -100 to +100: every indicator adds or removes points with a
+  reason, plus news sentiment; BUY at +25 or more, SELL at -25 or less, HOLD in between
+- The LLM **explains** the score (reasoning, bull and bear case, target) but can't override it
+- **Charts**: price with 20/50-day averages (1M / 3M / 6M), RSI with 30/70 bands, score breakdown
+- Watchlist (**AAPL, TSLA, NVDA, GOOGL, MSFT**) analysed in parallel, cached for an hour and
+  refreshed in the background, so it opens instantly
+- Educational demo, not financial advice
 
 ### 🤖 Nutrition Chat (RAG)
 - Ask any nutrition question in plain English
@@ -144,17 +148,17 @@ Snowflake CLEAN.FOODS → exact macros
 ```
 Stock ticker (e.g. AAPL)
         ↓
-[Node 1] fetch_price  → 30-day history via yfinance
+[Node 1] fetch_price  → 1 year of daily closes via yfinance → indicators + chart series
         ↓
 [Node 2] fetch_news   → DuckDuckGo web search
         ↓
-[Node 3] sentiment    → GPT-3.5 scores -1.0 to +1.0
+[Node 3] sentiment    → LLM scores the news -1.0 to +1.0
         ↓
-[Node 4] risk_node    → HIGH / MEDIUM / LOW
+[Node 4] score_node   → points per indicator + sentiment → BUY / HOLD / SELL, risk level
         ↓
-[Conditional] HIGH risk + negative sentiment → skip_node (HOLD)
+[Conditional] no live price → skip_node (HOLD, "data unavailable")
         ↓
-[Node 5] signal_node  → BUY / HOLD / SELL + reasoning
+[Node 5] explain_node → LLM explains the score: reasoning, bull/bear case, target price
 ```
 
 ### RAG Nutrition Chat
