@@ -6,6 +6,7 @@ import ScanScreen    from './screens/ScanScreen'
 import MealLogScreen from './screens/MealLogScreen'
 import TradingScreen from './screens/TradingScreen'
 import ChatScreen    from './screens/ChatScreen'
+import AccountScreen from './screens/AccountScreen'
 
 const Tab = createBottomTabNavigator()
 
@@ -20,7 +21,8 @@ export default function App() {
               Scan:    'camera',
               Meals:   'restaurant',
               Trading: 'trending-up',
-              Chat:    'chatbubble'
+              Chat:    'chatbubble',
+              Account: 'person'
             }
             return <Ionicons name={icons[route.name]} size={size} color={color} />
           },
@@ -34,6 +36,7 @@ export default function App() {
         <Tab.Screen name="Meals"   component={MealLogScreen} />
         <Tab.Screen name="Trading" component={TradingScreen} />
         <Tab.Screen name="Chat"    component={ChatScreen} />
+        <Tab.Screen name="Account" component={AccountScreen} />
       </Tab.Navigator>
     </NavigationContainer>
   )

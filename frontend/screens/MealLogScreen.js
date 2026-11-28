@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useUser } from '../services/supabase'
 import {
   View, Text, StyleSheet, ScrollView, TextInput,
   TouchableOpacity, ActivityIndicator, RefreshControl
@@ -15,7 +16,8 @@ export default function MealLogScreen() {
   const [loading, setLoading]         = useState(false)
   const [refreshing, setRefreshing]   = useState(false)
 
-  useEffect(() => { loadHistory() }, [])
+  const user = useUser()
+  useEffect(() => { loadHistory() }, [user?.id])
 
   const loadHistory = async () => {
     try { setHistory(await foodApi.getMealHistory()) } catch {}
@@ -31,9 +33,7 @@ export default function MealLogScreen() {
   if (!search.trim()) return
   setLoading(true)
   try {
-    // Use first word for better matching
-    const searchTerm = search.trim().split(' ')[0]
-    const data = await foodApi.lookupFood(searchTerm)
+    const data = await foodApi.lookupFood(encodeURIComponent(search.trim()))
     setSearchResult(Array.isArray(data) ? data[0] : data)
   } catch { alert('Food not found') }
   finally { setLoading(false) }
@@ -42,9 +42,10 @@ export default function MealLogScreen() {
   const logFood = async () => {
     if (!searchResult) return
     try {
-      await foodApi.logMeal('manual entry', [{
+      const res = await foodApi.logMeal('manual entry', [{
         name: searchResult.name, quantity: parseFloat(quantity) || 1
       }])
+      if (res.error) { alert(res.error); return }
       alert(`✅ ${searchResult.name} logged!`)
       setSearch(''); setSearchResult(null); setQuantity('1')
       loadHistory()
@@ -131,7 +132,7 @@ export default function MealLogScreen() {
       <View style={styles.card}>
         <Text style={styles.cardTitle}>History</Text>
         {history.length === 0 ? (
-          <Text style={styles.emptyText}>No meals yet. Start scanning!</Text>
+          <Text style={styles.emptyText}>{user ? 'No meals yet. Start scanning!' : 'Sign in (Account tab) to save and see your meals.'}</Text>
         ) : history.map((meal, i) => (
           <View key={i} style={styles.historyRow}>
             <View>

@@ -19,3 +19,6 @@ pydantic==2.6.0
 httpx==0.24.1
 # Only used when SNOWFLAKE_* is set (see food_data.py).
 snowflake-connector-python==4.8.0
+# Only used when MEALS_DATABASE_URL is set (e.g. Supabase).
+psycopg[binary]==3.2.10
+PyJWT[crypto]==2.10.1

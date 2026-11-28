@@ -51,7 +51,8 @@ export default function ScanScreen() {
   const logMeal = async () => {
     if (!result?.top_food) return
     try {
-      await foodApi.logMeal('scanned meal', [{ name: result.top_food, quantity: 1 }])
+      const res = await foodApi.logMeal('scanned meal', [{ name: result.top_food, quantity: 1 }])
+      if (res.error) { alert(res.error); return }
       alert(`✅ ${result.top_food} logged!`)
     } catch {
       alert('Could not log meal')
