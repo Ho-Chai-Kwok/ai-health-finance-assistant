@@ -217,6 +217,7 @@ _SYNONYMS = {
     "biscuits": "cookies", "jacket potato": "baked potato", "burger": "hamburger",
     "burgers": "hamburger", "yoghurt": "yogurt", "coriander": "cilantro",
     "spring onion": "green onion", "rocket": "arugula",
+    "donut": "doughnut", "donuts": "doughnuts", "cup cakes": "cupcakes",
 }
 
 
@@ -251,7 +252,11 @@ def search_foods_scored(cur, term, limit=5):
         name = row[0].lower()
         words = _words(name)
         wordset = set(words)
-        hits = sum(1 for w in query if w in wordset or any(x.startswith(w) for x in wordset))
+        # Whole words count fully; a word that only starts a longer one
+        # ("macaron" in "macaroni") counts half, so it can't pass for a
+        # full match (and the AI estimate gets a chance instead).
+        hits = sum(1 if w in wordset else 0.5 if any(x.startswith(w) for x in wordset) else 0
+                   for w in query)
         if not hits:
             continue
         coverage = hits / len(query)
