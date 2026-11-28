@@ -1,17 +1,17 @@
 ---
-title: FoodAI API
+title: AI Health Finance Assistant API
 emoji: 🍎
 colorFrom: green
 colorTo: blue
 sdk: docker
 app_port: 7860
 pinned: false
-short_description: Backend for FoodAI, a nutrition and trading AI assistant
+short_description: Backend for the AI Health Finance Assistant
 ---
 
-# FoodAI backend
+# AI Health Finance Assistant backend
 
-Both APIs of [FoodAI — AI Nutrition & Trading Assistant](https://github.com/Ho-Chai-Kwok/ai-health-finance-assistant)
+Both APIs of [AI Health Finance Assistant](https://github.com/Ho-Chai-Kwok/ai-health-finance-assistant)
 in one container:
 
 - `/nutrition`: food search, photo recognition (Food-101 ViT), nutrition

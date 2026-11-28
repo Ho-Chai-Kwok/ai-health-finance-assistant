@@ -44,8 +44,8 @@ export default function HomeScreen({ navigation }) {
     >
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.greeting}>FoodAI 🍎</Text>
-        <Text style={styles.subtitle}>Your AI nutrition assistant</Text>
+        <Text style={styles.greeting}>AI Health Finance Assistant</Text>
+        <Text style={styles.subtitle}>Nutrition tracking and AI stock signals</Text>
         <View style={[styles.statusBadge,
           { backgroundColor: apiStatus === 'online' ? '#E8F5E9' : '#FFEBEE' }]}>
           <View style={[styles.dot,

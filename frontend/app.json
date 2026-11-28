@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "FOODAPI",
-    "slug": "FOODAPI",
+    "name": "AI Health Finance Assistant",
+    "slug": "ai-health-finance-assistant",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",

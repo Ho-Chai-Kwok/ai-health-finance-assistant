@@ -12,7 +12,9 @@ const Tab = createBottomTabNavigator()
 
 export default function App() {
   return (
-    <NavigationContainer>
+    <NavigationContainer
+      documentTitle={{ formatter: (options, route) => `${route?.name ?? 'Home'} · AI Health Finance Assistant` }}
+    >
       <Tab.Navigator
         screenOptions={({ route }) => ({
           tabBarIcon: ({ color, size }) => {
