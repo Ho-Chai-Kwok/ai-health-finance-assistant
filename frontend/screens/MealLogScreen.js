@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useUser } from '../services/supabase'
 import GramsInput, { parseGrams } from '../components/GramsInput'
+import { entryTitle, timeLabel, groupByDay, todayKey } from '../services/meals'
 import {
   View, Text, StyleSheet, ScrollView, TextInput,
   TouchableOpacity, ActivityIndicator, RefreshControl
@@ -57,12 +58,10 @@ export default function MealLogScreen() {
     } catch { alert('Could not log meal') }
   }
 
-  const today = new Date().toISOString().split('T')[0]
-  const todayMeals = history.filter(m => m.date === today)
-  const totals = todayMeals.reduce(
-    (a, m) => ({ calories: a.calories + (m.calories||0), protein: a.protein + (m.protein||0) }),
-    { calories: 0, protein: 0 }
-  )
+  const days = groupByDay(history)
+  const today = days.find(d => d.key === todayKey())
+  const totals = today?.totals || { calories: 0, protein: 0, count: 0 }
+  const [view, setView] = useState('entries') // 'entries' | 'totals'
 
   return (
     <ScrollView
@@ -80,7 +79,7 @@ export default function MealLogScreen() {
           {[
             { label: 'Calories', value: Math.round(totals.calories) },
             { label: 'Protein',  value: `${totals.protein.toFixed(1)}g` },
-            { label: 'Meals',    value: todayMeals.length },
+            { label: 'Items',    value: totals.count },
           ].map((s, i) => (
             <View key={i} style={styles.summaryItem}>
               <Text style={styles.summaryValue}>{s.value}</Text>
@@ -145,21 +144,57 @@ export default function MealLogScreen() {
 
       {/* History */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>History</Text>
-        {history.length === 0 ? (
-          <Text style={styles.emptyText}>{user ? 'No meals yet. Start scanning!' : 'Sign in (Account tab) to save and see your meals.'}</Text>
-        ) : history.map((meal, i) => (
-          <View key={i} style={styles.historyRow}>
-            <View>
-              <Text style={styles.mealName}>{meal.meal}</Text>
-              <Text style={styles.mealDate}>{meal.date}</Text>
-            </View>
-            <View style={styles.mealRight}>
-              <Text style={styles.mealCal}>{Math.round(meal.calories)} cal</Text>
-              <Text style={styles.mealPro}>{meal.protein?.toFixed(1)}g protein</Text>
-            </View>
+        <View style={styles.histHeader}>
+          <Text style={styles.cardTitle}>History</Text>
+          <View style={styles.tabs}>
+            {[['entries', 'Entries'], ['totals', 'Daily totals']].map(([k, label]) => (
+              <TouchableOpacity key={k} style={[styles.tab, view === k && styles.tabOn]} onPress={() => setView(k)}>
+                <Text style={[styles.tabText, view === k && styles.tabTextOn]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
-        ))}
+        </View>
+
+        {days.length === 0 ? (
+          <Text style={styles.emptyText}>{user ? 'No meals yet. Search or scan a food to log it.' : 'Sign in (Account tab) to save and see your meals.'}</Text>
+        ) : view === 'entries' ? days.map(day => (
+          <View key={day.key} style={styles.dayBlock}>
+            <View style={styles.dayHeader}>
+              <Text style={styles.dayLabel}>{day.label}</Text>
+              <Text style={styles.dayTotal}>{Math.round(day.totals.calories)} kcal</Text>
+            </View>
+            {day.entries.map((e, i) => (
+              <View key={i} style={styles.historyRow}>
+                <View style={styles.entryLeft}>
+                  <Text style={styles.mealName} numberOfLines={1}>{entryTitle(e)}</Text>
+                  <Text style={styles.mealDate}>{timeLabel(e.logged_at)} · {e.grams} g</Text>
+                </View>
+                <View style={styles.mealRight}>
+                  <Text style={styles.mealCal}>{Math.round(e.calories)} kcal</Text>
+                  <Text style={styles.mealPro}>{e.protein.toFixed(1)}g protein</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        )) : (
+          <View>
+            <View style={[styles.totalsRow, styles.totalsHead]}>
+              <Text style={[styles.totalsDay, styles.totalsHeadText]}>Day</Text>
+              {['kcal', 'Protein', 'Carbs', 'Fat'].map(h => (
+                <Text key={h} style={[styles.totalsNum, styles.totalsHeadText]}>{h}</Text>
+              ))}
+            </View>
+            {days.map(day => (
+              <View key={day.key} style={styles.totalsRow}>
+                <Text style={styles.totalsDay}>{day.label}</Text>
+                <Text style={[styles.totalsNum, styles.totalsKcal]}>{Math.round(day.totals.calories)}</Text>
+                <Text style={styles.totalsNum}>{day.totals.protein.toFixed(0)}g</Text>
+                <Text style={styles.totalsNum}>{day.totals.carbs.toFixed(0)}g</Text>
+                <Text style={styles.totalsNum}>{day.totals.fat.toFixed(0)}g</Text>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
     </ScrollView>
   )
@@ -209,5 +244,23 @@ const styles = StyleSheet.create({
   mealRight:    { alignItems: 'flex-end' },
   mealCal:      { fontSize: 14, fontWeight: '600', color: COLORS.primary },
   mealPro:      { fontSize: 12, color: COLORS.secondary },
+  histHeader:   { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  tabs:         { flexDirection: 'row', backgroundColor: '#F2F2F7', borderRadius: 8, padding: 2 },
+  tab:          { paddingVertical: 5, paddingHorizontal: 10, borderRadius: 6 },
+  tabOn:        { backgroundColor: '#fff' },
+  tabText:      { fontSize: 12, color: COLORS.secondary },
+  tabTextOn:    { color: COLORS.text, fontWeight: '600' },
+  dayBlock:     { marginTop: 6 },
+  dayHeader:    { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6,
+                  borderBottomWidth: 1, borderBottomColor: '#E5E5EA' },
+  dayLabel:     { fontSize: 13, fontWeight: '700', color: COLORS.text },
+  dayTotal:     { fontSize: 13, fontWeight: '700', color: COLORS.success },
+  entryLeft:    { flex: 1, paddingRight: 8 },
+  totalsRow:    { flexDirection: 'row', paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: '#F2F2F7' },
+  totalsHead:   { borderBottomColor: '#E5E5EA' },
+  totalsHeadText: { fontSize: 11, color: COLORS.secondary, fontWeight: '600' },
+  totalsDay:    { flex: 1.6, fontSize: 13, color: COLORS.text },
+  totalsNum:    { flex: 1, fontSize: 13, textAlign: 'right', color: COLORS.text },
+  totalsKcal:   { fontWeight: '700', color: COLORS.success },
   emptyText:    { color: COLORS.secondary, textAlign: 'center', padding: 16 },
 })

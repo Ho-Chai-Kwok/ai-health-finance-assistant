@@ -1,5 +1,5 @@
 from flask import Flask, request, jsonify
-from datetime import datetime
+from datetime import datetime, timezone
 from ml_predictor import FoodMLClassifier
 from food_data import get_conn, get_meals_conn, source_name, meals_source_name, search_foods_scored
 import auth
@@ -173,6 +173,15 @@ def analyse():
         "breakdown": breakdown,
         "logged_at": datetime.utcnow().isoformat()
     })
+def _iso_utc(value):
+    """Postgres gives a datetime, SQLite a 'YYYY-MM-DD HH:MM:SS' UTC string."""
+    if hasattr(value, "isoformat"):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return str(value).replace(" ", "T") + "Z" if value else None
+
+
 @app.route('/history')
 def history():
     try:
@@ -183,15 +192,24 @@ def history():
     cur  = conn.cursor()
     # Only this person's meals (with accounts off, the shared log).
     where, params = ("WHERE user_id = %s", (user_id,)) if user_id else ("WHERE user_id IS NULL", ())
+    # One row per food logged, newest first, with the exact time (UTC,
+    # ISO 8601) so the app can show local times and group by local day.
     cur.execute(f"""
-        SELECT meal_name, SUM(calories), SUM(protein), DATE(logged_at)
+        SELECT food_name, meal_name, quantity, calories, protein, carbs, fat, logged_at
         FROM MEAL_LOGS
         {where}
-        GROUP BY meal_name, DATE(logged_at)
-        ORDER BY DATE(logged_at) DESC LIMIT 10
+        ORDER BY logged_at DESC LIMIT 200
     """, params)
-    rows = [{"meal":r[0],"calories":r[1],"protein":r[2],"date":str(r[3])}
-            for r in cur.fetchall()]
+    rows = [{
+        "food":     r[0],
+        "source":   "scan" if (r[1] or "").startswith("scan") else "manual",
+        "grams":    round((r[2] or 0) * 100),
+        "calories": round(r[3] or 0, 1),
+        "protein":  round(r[4] or 0, 1),
+        "carbs":    round(r[5] or 0, 1),
+        "fat":      round(r[6] or 0, 1),
+        "logged_at": _iso_utc(r[7]),
+    } for r in cur.fetchall()]
     conn.close()
     return jsonify(rows)
 

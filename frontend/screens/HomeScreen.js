@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useUser } from '../services/supabase'
+import { entryTitle, timeLabel, groupByDay, todayKey, dayLabel, localDay } from '../services/meals'
 import {
   View, Text, ScrollView, StyleSheet,
   TouchableOpacity, RefreshControl
@@ -23,15 +24,8 @@ export default function HomeScreen({ navigation }) {
       setApiStatus('online')
       const hist = await foodApi.getMealHistory()
       setHistory(hist)
-      const today = new Date().toISOString().split('T')[0]
-      const todayMeals = hist.filter(m => m.date === today)
-      setTodayTotals(todayMeals.reduce(
-        (acc, m) => ({
-          calories: acc.calories + (m.calories || 0),
-          protein:  acc.protein  + (m.protein  || 0)
-        }),
-        { calories: 0, protein: 0 }
-      ))
+      const today = groupByDay(hist).find(d => d.key === todayKey())
+      setTodayTotals(today ? today.totals : { calories: 0, protein: 0, count: 0 })
     } catch {
       setApiStatus('offline')
     }
@@ -75,8 +69,8 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.statLabel}>Protein</Text>
           </View>
           <View style={styles.stat}>
-            <Text style={styles.statValue}>{history.filter(m => m.date === new Date().toISOString().split('T')[0]).length}</Text>
-            <Text style={styles.statLabel}>Meals</Text>
+            <Text style={styles.statValue}>{todayTotals.count || 0}</Text>
+            <Text style={styles.statLabel}>Items</Text>
           </View>
         </View>
       </View>
@@ -111,11 +105,13 @@ export default function HomeScreen({ navigation }) {
           <Text style={styles.emptyText}>{user ? 'No meals logged yet' : 'Sign in (Account tab) to keep your own meal log'}</Text>
         ) : history.slice(0, 5).map((meal, i) => (
           <View key={i} style={styles.mealRow}>
-            <View>
-              <Text style={styles.mealName}>{meal.meal}</Text>
-              <Text style={styles.mealDate}>{meal.date}</Text>
+            <View style={{ flex: 1, paddingRight: 8 }}>
+              <Text style={styles.mealName} numberOfLines={1}>{entryTitle(meal)}</Text>
+              <Text style={styles.mealDate}>
+                {localDay(meal.logged_at) === todayKey() ? '' : `${dayLabel(localDay(meal.logged_at))} · `}{timeLabel(meal.logged_at)} · {meal.grams} g
+              </Text>
             </View>
-            <Text style={styles.mealCal}>{Math.round(meal.calories)} cal</Text>
+            <Text style={styles.mealCal}>{Math.round(meal.calories)} kcal</Text>
           </View>
         ))}
       </View>
