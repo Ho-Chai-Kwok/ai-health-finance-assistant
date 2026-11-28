@@ -1,8 +1,10 @@
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native'
+import { createElement } from 'react'
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Platform } from 'react-native'
 
 // How much was eaten, in grams. Nutrition data is per 100 g, so callers
 // scale by grams / 100 and log quantity = grams / 100.
 const PRESETS = [50, 100, 200, 300]
+const SLIDER_MAX = 1000 // typing allows up to 5000 g
 
 export function parseGrams(text) {
   const g = parseFloat(String(text).replace(',', '.'))
@@ -26,6 +28,13 @@ export default function GramsInput({ value, onChange }) {
           <Text style={styles.unit}>g</Text>
         </View>
       </View>
+      {Platform.OS === 'web' && createElement('input', {
+        type: 'range', min: 0, max: SLIDER_MAX, step: 5,
+        value: Math.min(parseGrams(value), SLIDER_MAX),
+        onChange: e => onChange(String(e.target.value)),
+        'aria-label': 'Portion size in grams',
+        style: { width: '100%', marginTop: 10, accentColor: '#007AFF' },
+      })}
       <View style={styles.presets}>
         {PRESETS.map(g => (
           <TouchableOpacity

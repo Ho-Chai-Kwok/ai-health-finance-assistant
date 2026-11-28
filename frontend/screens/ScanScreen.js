@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { foodApi } from '../services/foodApi'
 import { COLORS } from '../constants/colors'
 import GramsInput, { parseGrams } from '../components/GramsInput'
+import PhotoCropper, { cropToFile } from '../components/PhotoCropper'
 
 export default function ScanScreen() {
   const [photo, setPhoto]     = useState(null)
@@ -19,6 +20,7 @@ export default function ScanScreen() {
   const [grams, setGrams]         = useState('100')
   const [fixText, setFixText]     = useState('')
   const [switching, setSwitching] = useState(false)
+  const [crop, setCrop]           = useState(null) // framed part of the photo
 
   const pickImage = () => {
     // Web file input
@@ -39,7 +41,10 @@ export default function ScanScreen() {
   if (!photo?.file) return
   setLoading(true)
   try {
-    const data = await foodApi.analyseImage(photo.file)
+    // Only the part the user framed (zoomed in on) is analysed.
+    const framed = await cropToFile(photo.uri, crop, photo.file)
+    setPhoto(p => ({ ...p, shownUri: framed.uri }))
+    const data = await foodApi.analyseImage(framed.file)
     console.log('API response:', JSON.stringify(data))
     if (data.error) {
       alert(`API Error: ${data.error}`)
@@ -113,7 +118,7 @@ export default function ScanScreen() {
 
         <View style={styles.uploadArea}>
           {photo ? (
-            <Image source={{ uri: photo.uri }} style={styles.preview} />
+            <PhotoCropper uri={photo.uri} onChange={setCrop} />
           ) : (
             <View style={styles.placeholder}>
               <Ionicons name="camera" size={64} color={COLORS.secondary} />
@@ -158,7 +163,7 @@ export default function ScanScreen() {
   // Result mode
   return (
     <ScrollView style={styles.resultContainer}>
-      <Image source={{ uri: photo.uri }} style={styles.resultImage} />
+      <Image source={{ uri: photo.shownUri || photo.uri }} style={styles.resultImage} />
 
       {/* Prediction (or the user's choice) */}
       <View style={styles.card}>
